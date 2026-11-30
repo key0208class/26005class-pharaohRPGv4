@@ -7,7 +7,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>神殿試煉 v4.9.6.1.2 - 冒險模式</title>
+    <title>神殿試煉 v4.9.6.1.6 - 冒險模式</title>
     <!-- [新增] 解決 favicon 404 錯誤，使用 SVG Emoji 作為分頁小圖示 -->
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏺</text></svg>">
     <!-- 攔截 Tailwind CDN 的生產環境警告 -->
@@ -42,7 +42,7 @@
   var CLASSES = {
     mage:   { id: 'mage',   book: '魔導師職業書',   title: '魔導師',   base: '術士', ultName: '星隕',     ultMp: 100, enabled: true },
     ranger: { id: 'ranger', book: '聖殿遊俠職業書', title: '聖殿遊俠', base: '射手', ultName: '三重矢',   ultMp: 0,   enabled: true },
-    knight: { id: 'knight', book: '守護騎士職業書', title: '守護騎士', base: '戰士', ultName: '戰爭踐踏', ultMp: 0,   enabled: false },
+    knight: { id: 'knight', book: '守護騎士職業書', title: '守護騎士', base: '戰士', ultName:'戰爭踐踏',ultMp:0,enabled:true },
     priest: { id: 'priest', book: '聖光祭司職業書', title: '聖光祭司', base: '牧師', ultName: '聖光結界', ultMp: 100, enabled: false }
   };
 
@@ -196,7 +196,7 @@
     a.state.isSunderMode = false;
     a.state.isCureMode = false;
     a.state.isImmolateMode = false;
-    a.state.isStarfallMode = true;
+    a.state.isStarfallMode = true; a.state.isStompMode = false;
     a.state.isTripleMode = false;
     if (a.playSe) a.playSe('tabSwitch');
     a.toast('🌠 星隕準備！請點選一張「目前可解」的數字卡鎖定（只有你可以解）', 1);
@@ -213,7 +213,7 @@
     var card = gd.pyramid && gd.pyramid[index];
     if (!card || card.isTaken) { a.toast('🚫 這張牌已經被拿走了', 1); return true; }
     if (card.soloLockedBy) {
-      var skName = card.tripleLock ? '三重矢' : '星隕';
+      var skName = card.stompLock?'戰爭踐踏':(card.tripleLock?'三重矢':'星隕');
       a.toast('🔒 此卡已被【' + card.soloLockedBy + '】以' + skName + '鎖定，只有本人可解！', 1);
       return true;
     }
@@ -281,7 +281,7 @@
     if (!card || !card.soloLockedBy) return false;
     if (!a || !a.state) return false;
     if (card.soloLockedBy === a.state.myName) return false;
-    var skName = card.tripleLock ? '三重矢' : '星隕';
+    var skName = card.stompLock?'戰爭踐踏':(card.tripleLock?'三重矢':'星隕');
     a.toast('🔒 此卡已被【' + card.soloLockedBy + '】以' + skName + '鎖定，只有本人可以解題！', 1);
     return true;
   }
@@ -298,6 +298,8 @@
       '.adv-lock-triple{background:rgba(6,78,59,.96)!important;color:#ecfccb!important;border-color:#bef264!important;' +
       'box-shadow:0 0 12px rgba(163,230,53,.95),0 0 4px rgba(250,204,21,.75)!important}' +
       '.adv-solo-ring{box-shadow:0 0 0 3px #818cf8,0 0 18px #818cf8!important}' +
+'.adv-stomp-ring{box-shadow:0 0 0 3px #fb923c,0 0 20px rgba(251,146,60,.95),0 0 8px rgba(239,68,68,.8)!important}' +
+'.adv-lock-stomp{background:rgba(127,29,29,.96)!important;color:#fef3c7!important;border-color:#fb923c!important;box-shadow:0 0 12px rgba(251,146,60,.95),0 0 4px rgba(239,68,68,.8)!important}' +
       '.adv-triple-ring{box-shadow:0 0 0 3px #a3e635,0 0 18px rgba(163,230,53,.95),0 0 8px rgba(250,204,21,.8)!important}' +
       '.adv-burn-full{box-shadow:0 0 22px 6px rgba(250,204,21,.9)!important;animation:advPulse 1s infinite alternate}' +
       '@keyframes advPulse{from{transform:scale(1)}to{transform:scale(1.12)}}';
@@ -321,23 +323,24 @@
       var badge = node.querySelector('.adv-lock');
       if (c && c.soloLockedBy && !c.isTaken) {
         var isTr = !!(c.tripleLock || (c.soloLockedBy === a.state.myName && a.state.tripleIdx === i));
-        var kind = isTr ? 'triple' : 'star';
+        var kind = c.stompLock?'stomp':(isTr?'triple':'star');
         if (!badge || badge.getAttribute('data-owner') !== c.soloLockedBy || badge.getAttribute('data-kind') !== kind) {
           if (badge) badge.remove();
           if (getComputedStyle(node).position === 'static') node.style.position = 'relative';
-          var bCls = isTr ? 'adv-lock adv-lock-triple' : 'adv-lock';
-          var bIco = isTr ? '🏹🔒 ' : '🌠🔒 ';
+          var bCls = c.stompLock?'adv-lock adv-lock-stomp':(isTr?'adv-lock adv-lock-triple':'adv-lock');
+          var bIco = c.stompLock?'⚔️🔒 ':(isTr?'🏹🔒 ':'🌠🔒 ');
           node.insertAdjacentHTML('beforeend', '<div class="' + bCls + '" data-owner="' + esc(c.soloLockedBy) + '" data-kind="' + kind + '">' + bIco + esc(c.soloLockedBy) + '</div>');
         }
         node.classList.toggle('adv-triple-ring', isTr);
-        node.classList.toggle('adv-solo-ring', !isTr);
+        node.classList.toggle('adv-solo-ring',!isTr && !c.stompLock);
+node.classList.toggle('adv-stomp-ring',!!c.stompLock);
       } else {
         if (badge) badge.remove();
-        node.classList.remove('adv-solo-ring', 'adv-triple-ring');
+        node.classList.remove('adv-solo-ring','adv-triple-ring','adv-stomp-ring');
       }
     });
-    checkDeathUnlock();
-    var burns = document.querySelectorAll('.burn-badge-container');
+    checkDeathUnlock(); decorateStun(); decorateMusouLabels();
+var burns = document.querySelectorAll('.burn-badge-container');
     for (var k = 0; k < burns.length; k++) {
       var cnt = burns[k].querySelector('.burn-count-text');
       var n = cnt ? parseInt(cnt.textContent, 10) || 0 : 0;
@@ -453,6 +456,7 @@
 
   // [v4.9.6.1.2] 死亡自動解鎖（不退還資源）：避免倒地後卡牌被永久鎖死；隊長亦代清已倒地且斷線隊友的鎖
   function checkDeathUnlock() {
+try { checkStompDeath(); } catch (e) {}
     var a = A();
     if (!a || !a.state || !a.state.gameData) return;
     var gd = a.state.gameData;
@@ -575,7 +579,7 @@
     a.state.isCureMode = false;
     a.state.isImmolateMode = false;
     a.state.isStarfallMode = false;
-    a.state.isTripleMode = true;
+    a.state.isTripleMode = true; a.state.isStompMode = false;
     if (a.playSe) a.playSe('tabSwitch');
     a.toast('🏹 三重矢準備！請點選一張「目前可解」的數字卡鎖定（只有你可以解）', 1);
     rerender();
@@ -597,7 +601,7 @@
     var card = gd.pyramid && gd.pyramid[index];
     if (!card || card.isTaken) { a.toast('🚫 這張牌已經被拿走了', 1); return true; }
     if (card.soloLockedBy) {
-      var skName = card.tripleLock ? '三重矢' : '星隕';
+      var skName = card.stompLock?'戰爭踐踏':(card.tripleLock?'三重矢':'星隕');
       a.toast('🔒 此卡已被【' + card.soloLockedBy + '】以' + skName + '鎖定，只有本人可解！', 1);
       return true;
     }
@@ -652,6 +656,7 @@
 
   // [v4.9.6.1.2] 答錯保留鎖定可重試（與星隕統一；換局、死亡或主動取消才解除）
   function onWrongAnswer(idx) {
+if (stompWrong(idx)) return;
     var a = A();
     var me = (a && a.state) ? a.state.myName : null;
     var gd = (a && a.state) ? a.state.gameData : null;
@@ -669,8 +674,371 @@
     }, 1800);
   }
 
-  window.ADV = {
-    version: 'v4.9.6.1.2',
+  /* ===== [v4.9.6.1.3] 守護騎士（進階戰士）：守護之盾（無雙變體）＋戰爭踐踏（暈眩＋極速連擊）=====
+ * - 守護騎士職業書（玩家專屬，傭兵不可）；玩家可見「無雙」在守護騎士身上一律顯示為「守護之盾」。
+ * - 守護之盾：沿用 6 層解題聚氣；開啟後 2 回合傷害免疫（musouShield 旗標；怪物普攻／技能／進場／法則／懲罰／荊棘皆免疫）。
+ * - 戰爭踐踏：聚氣 8 且守護之盾就緒 → 取代療傷位；原子扣滿聚氣＋就緒；鎖定卡答對 → 1 分鐘極速連擊（冥想題庫）
+ *   → 總傷 ＝ 鎖定卡公式傷害 ＋ 連擊×10 → 怪物暈眩 1 回合（停用行動／技能／荊棘）。
+ */
+var KNIGHT = { stompCharge: 8, shieldCharge: 6, comboMax: 10, perHit: 10, stunRounds: 1, shieldRounds: 2 };
+var _stompResult = null, _stompBusy = false, _stompReplay = false;
+
+// ---------- 純函式（無 DOM／DB 依賴） ----------
+function comboBonus(hits) {
+ var h = Math.max(0, Math.min(KNIGHT.comboMax, Math.floor(Number(hits) || 0)));
+ return h * KNIGHT.perHit;
+}
+function stompTotal(lockDmg, hits) { return Math.round(Number(lockDmg) || 0) + comboBonus(hits); }
+function stunAfterRound(n) { n = Number(n) || 0; return n > 0 ? n - 1 : 0; }
+function shieldOn(p) { return !!(p && p.musouShield && p.musouRounds > 0); }
+// 怪物傷害削減：守護之盾＝免疫（0 傷）；一轉戰士無雙＝減傷 50%（至少 1）
+function musouCut(p, dmg) {
+ dmg = Number(dmg) || 0;
+ if (dmg <= 0) return 0;
+ if (shieldOn(p)) return 0;
+ return Math.max(1, Math.floor(dmg * 0.5));
+}
+
+// ---------- 職業與玩家可見名稱 ----------
+function isKnight(p) {
+ if (p === undefined) p = myData();
+ if (!p || p.isMercenary) return false;
+ return classOf(p) === 'knight' && CLASSES.knight.enabled;
+}
+function musouName(p) { return isKnight(p) ? '守護之盾' : '無雙'; }
+function myMusouName() { return musouName(myData()); }
+function readyNameFor(name) {
+ var a = A(); var gd = a && a.state ? a.state.gameData : null;
+ var pl = (gd && gd.players && gd.players[a.state.myTeam]) ? gd.players[a.state.myTeam][name] : null;
+ return musouName(pl);
+}
+function musouTag(p) { return shieldOn(p) ? '【🛡️守護之盾】' : '【無雙護體】'; }
+function musouHitTxt(p, dmg) {
+ return shieldOn(p) ? ('【🛡️守護之盾】免疫傷害(減傷' + dmg + '點)') : ('【無雙護體】抵擋50%傷害(減傷' + dmg + '點)');
+}
+function musouToast(p, dmg, raw, src) {
+ var s = src || '魔物攻擊';
+ if (shieldOn(p)) return '🛡️ ' + s + '：守護之盾免疫傷害！（受到 ' + raw + ' 點，0 傷）';
+ return '🛡️ 受到' + s + '，【無雙護體】發動，僅受到 ' + dmg + ' 點傷害！';
+}
+function musouStatusText(p) {
+ if (!p) return '';
+ var r = p.musouRounds || 0;
+ if (shieldOn(p)) return '🛡️ 守護之盾：可解圖騰發亮指示，傷害免疫（剩餘 ' + r + ' 回合）';
+ return '🔥 無雙：可解圖騰發亮指示，減傷 50%（剩餘 ' + r + ' 回合）';
+}
+function musouCastToast(p) {
+ return isKnight(p) ? '🛡️ 施展【守護之盾】！傷害免疫 2 回合，可解圖騰已發亮指示' : '🔥 施展【無雙】！可解圖騰已發亮指示 (持續2回合)';
+}
+function musouBtnTitle(p) {
+ return isKnight(p) ? '守護之盾：可解圖騰發亮指示，持續 2 回合免疫所有傷害' : '無雙：可解圖騰發亮指示，且受到所有傷害減少 50%';
+}
+
+// ---------- 戰爭踐踏：就緒、按鈕與查詢 ----------
+function stompReady(p) {
+ if (!p || (p.hp || 0) <= 0) return false;
+ var charge = (p.skillCharge !== undefined) ? p.skillCharge : 8;
+ var mc = (p.musouCharge !== undefined) ? p.musouCharge : KNIGHT.shieldCharge;
+ return charge >= KNIGHT.stompCharge && mc >= KNIGHT.shieldCharge && !(p.musouRounds > 0);
+}
+function pendingStomp() {
+ var a = A(); var gd = a && a.state ? a.state.gameData : null; var me = a && a.state ? a.state.myName : null;
+ if (!gd || !gd.pyramid || !me) return null;
+ for (var i = 0; i < gd.pyramid.length; i++) {
+  var c = gd.pyramid[i];
+  if (c && !c.isTaken && c.soloLockedBy === me && c.stompLock === me) return i;
+ }
+ return null;
+}
+function stompPending() { return !!_stompResult; }
+// 聚氣按鈕（小圓形）：聚氣 8 且守護之盾就緒時取代療傷位
+function stompBtn(p) {
+ if (!isKnight(p)) return null;
+ var a = A();
+ if ((p.hp || 0) <= 0) return null;
+ if (pendingStomp() !== null) {
+  return { isRound: true, bgClass: 'bg-red-950',
+   containerClass: 'cursor-pointer scale-110 ring-2 ring-rose-400 rounded-full shadow-[0_0_18px_rgba(244,63,94,0.95)] animate-pulse z-10',
+   filterClass: 'filter-none', badgeText: '✕取消', badgeClass: 'bg-rose-600 text-white border border-rose-200',
+   clickAction: 'ADV.cancelStomp()', skillIcon: ASSET.ult.knight,
+   skillTitle: '戰爭踐踏鎖定中：答錯可重試；點擊可取消鎖定並退還聚氣與守護之盾' };
+ }
+ if (!stompReady(p)) return null;
+ if (a && a.getMonsterRoundDebuffs && a.getMonsterRoundDebuffs().disableSkill) return null;
+ var active = !!(a && a.state && a.state.isStompMode);
+ return { isRound: true, bgClass: 'bg-red-950',
+  containerClass: active
+   ? 'cursor-pointer scale-110 ring-2 ring-amber-300 rounded-full shadow-[0_0_20px_rgba(251,146,60,1)] animate-pulse z-10'
+   : 'cursor-pointer hover:scale-110 ring-2 ring-orange-400 rounded-full shadow-[0_0_16px_rgba(251,146,60,0.95)] animate-pulse',
+  filterClass: 'filter-none',
+  badgeText: active ? '瞄準中' : '踐踏',
+  badgeClass: active ? 'bg-amber-400 text-slate-950 border border-amber-100' : 'bg-red-900/95 text-orange-200 border border-orange-400/80',
+  clickAction: 'ADV.useStomp()', skillIcon: ASSET.ult.knight,
+  skillTitle: '戰爭踐踏：滿聚氣＋守護之盾就緒時可用；鎖定目標卡答對後進入 1 分鐘極速連擊，並震暈怪物 1 回合' };
+}
+
+// 點擊戰爭踐踏：進入瞄準（再點取消）
+function useStomp() {
+ var a = A(); var p = myData();
+ if (!a || !p) return;
+ if (a.state.role !== 'student') return;
+ if (a.state.isSkillProcessing || _stompBusy) return;
+ if ((p.hp || 0) <= 0) return a.toast('💀 重傷倒地，無法施展技能！', 1);
+ if (a.getMonsterRoundDebuffs && a.getMonsterRoundDebuffs().disableSkill) return a.toast('🚫 技能封印：本回合無法施展職業技能！', 1);
+ if (!isKnight(p)) return;
+ if (a.state.isStompMode) { a.state.isStompMode = false; a.toast('🔄 已取消戰爭踐踏瞄準', 1); rerender(); return; }
+ if (!a.state.gameData || a.state.gameData.status !== 'playing') return a.toast('✋ 請等待擲骰開始後再施展戰爭踐踏！', 1);
+ if (pendingStomp() !== null || pendingTriple() !== null) return a.toast('⚔️ 已有鎖定中的技能，請先作答或點擊「✕取消」退還', 1);
+ var mon = a.state.gameData.activeMonster;
+ if (!mon || mon.state !== 'battle') return a.toast('🛡️ 請等待隊長遭遇魔物後再施展戰爭踐踏！', 1);
+ if (mon.type === 'chest') return a.toast('🎁 寶箱出現了！請等待隊長開啟領獎！', 1);
+ if (!stompReady(p)) return a.toast('⚡ 戰爭踐踏條件不足（需聚氣 8/8 且守護之盾就緒 6/6）', 1);
+ a.state.isMarkingMode = false; a.state.isSunderMode = false; a.state.isCureMode = false; a.state.isImmolateMode = false;
+ a.state.isStarfallMode = false; a.state.isTripleMode = false;
+ a.state.isStompMode = true;
+ if (a.playSe) a.playSe('tabSwitch');
+ a.toast('⚔️ 戰爭踐踏準備！請點選一張「目前可解」的數字卡鎖定（只有你可以解）', 1);
+ rerender();
+}
+
+// 瞄準模式下點卡：檢查後原子鎖定
+function onSelectStomp(index) {
+ var a = A();
+ if (!a || !a.state || !a.state.isStompMode) return false;
+ if (a.state.role !== 'student') return false;
+ if (a.state.isSkillProcessing) return true;
+ var gd = a.state.gameData;
+ if (!gd || gd.status !== 'playing') { a.state.isStompMode = false; a.toast('✋ 現在還不能選卡片喔', 1); rerender(); return true; }
+ var card = gd.pyramid && gd.pyramid[index];
+ if (!card || card.isTaken) { a.toast('🚫 這張牌已經被拿走了', 1); return true; }
+ if (card.soloLockedBy) {
+  var skName = card.stompLock ? '戰爭踐踏' : (card.tripleLock ? '三重矢' : '星隕');
+  a.toast('🔒 此卡已被【' + card.soloLockedBy + '】以' + skName + '鎖定，只有本人可解！', 1);
+  return true;
+ }
+ if (card.sunderMark) { a.toast('⚔️ 此卡已有破甲箭標記，無法戰爭踐踏鎖定（請改選其他卡）', 1); return true; }
+ var d = a.state.dice || gd.dice || {};
+ var nums = [d.d8, d.d10, d.d12].map(Number);
+ if (nums.some(function (n) { return !isFinite(n); })) { a.toast('🎲 請先擲骰，再鎖定戰爭踐踏目標', 1); return true; }
+ if (!a.findSolution(nums, card.number)) { a.toast('❌ 此卡目前無法用現有骰子解開，請改選其他卡牌', 1); return true; }
+ lockStomp(index, card.number);
+ return true;
+}
+
+// 解除戰爭踐踏鎖定（葉節點 transaction，只清本人）
+function releaseStomp(idx, name) {
+ var a = A();
+ var base = 'classes/' + a.state.classId + '/pyramid/' + idx + '/';
+ var sl = db.ref(base + 'stompLock').transaction(function (cur) { return cur === name ? null : undefined; });
+ var so = db.ref(base + 'soloLockedBy').transaction(function (cur) { return cur === name ? null : undefined; });
+ return Promise.all([sl, so]);
+}
+
+// 原子鎖定：soloLockedBy → stompLock → 玩家 transaction（扣滿聚氣＋歸零守護之盾就緒）；任一步失敗即回滾
+function lockStomp(index, cardNumber) {
+ var a = A();
+ var cls = a.state.classId, team = a.state.myTeam, name = a.state.myName;
+ var base = 'classes/' + cls + '/pyramid/' + index + '/';
+ var playerRef = db.ref('classes/' + cls + '/players/' + team + '/' + name);
+ a.state.isSkillProcessing = true;
+ db.ref(base + 'soloLockedBy').transaction(function (cur) {
+  return cur ? undefined : name;
+ }, function (err, committed) {
+  if (err || !committed) { a.state.isSkillProcessing = false; return a.toast('🔒 此卡剛被其他玩家鎖定或同步失敗，請改選其他卡', 1); }
+  db.ref(base + 'stompLock').set(name).then(function () {
+   return playerRef.transaction(function (p) {
+    if (!p) return;
+    if (isKnight(p) && stompReady(p)) { p.skillCharge = 0; p.musouCharge = 0; return p; }
+    return;
+   });
+  }).then(function (res) {
+   a.state.isSkillProcessing = false;
+   if (!res || !res.committed) { releaseStomp(index, name); return a.toast('❌ 聚氣或守護之盾未就緒，戰爭踐踏未能發動', 1); }
+   a.state.isStompMode = false;
+   a.state.selectedCardIndex = index;
+   if (a.playSe) a.playSe('charge');
+   a.toast('⚔️ 戰爭踐踏鎖定成功！【' + cardNumber + '】已自動設為目標，請立即輸入算式！', 1);
+   if (a.addCombatLog) a.addCombatLog('item', '【' + name + '】施展終極技能【戰爭踐踏】，鎖定一張數字卡（只有本人可解）。');
+   if (a.renderFormulaInput) a.renderFormulaInput();
+   rerender();
+  }).catch(function () {
+   a.state.isSkillProcessing = false;
+   releaseStomp(index, name);
+   a.toast('❌ 網路異常，戰爭踐踏未能鎖定', 1);
+  });
+ });
+}
+
+// 主動取消：先確認原子解鎖成功，再退還滿聚氣與守護之盾就緒
+function cancelStomp() {
+ var a = A(); var p = myData();
+ if (!a || !p || a.state.role !== 'student') return;
+ if (a.state.isSkillProcessing) return;
+ if ((p.hp || 0) <= 0) return a.toast('💀 重傷倒地無法取消退還！', 1);
+ var idx = pendingStomp();
+ if (idx === null) return;
+ var name = a.state.myName;
+ a.state.isSkillProcessing = true;
+ releaseStomp(idx, name).then(function (results) {
+  var released = !!(results && ((results[0] && results[0].committed) || (results[1] && results[1].committed)));
+  if (!released) { a.state.isSkillProcessing = false; a.toast('⚠️ 鎖定已解除或回合已切換', 1); rerender(); return; }
+  return db.ref('classes/' + a.state.classId + '/players/' + a.state.myTeam + '/' + name).transaction(function (pp) {
+   if (!pp) return;
+   pp.skillCharge = KNIGHT.stompCharge;
+   pp.musouCharge = KNIGHT.shieldCharge;
+   return pp;
+  }).then(function () {
+   a.state.isSkillProcessing = false;
+   if (a.state.selectedCardIndex === idx) a.state.selectedCardIndex = null;
+   if (a.renderFormulaInput) a.renderFormulaInput();
+   if (a.playSe) a.playSe('tabSwitch');
+   a.toast('🔄 已取消戰爭踐踏，聚氣與守護之盾已退還', 1);
+   rerender();
+  });
+ }).catch(function () { a.state.isSkillProcessing = false; a.toast('❌ 取消失敗，請重試', 1); });
+}
+
+// 答錯：保留鎖定可重試（不退還）
+function stompWrong(idx) {
+ var a = A(); var me = a && a.state ? a.state.myName : null; var gd = a && a.state ? a.state.gameData : null;
+ var c = gd && gd.pyramid ? gd.pyramid[idx] : null;
+ if (!c || !me || c.soloLockedBy !== me || c.stompLock !== me) return false;
+ releaseStomp(idx, me).then(function () {
+  if (a.state.selectedCardIndex === idx) { a.state.selectedCardIndex = null; if (a.renderFormulaInput) a.renderFormulaInput(); }
+  setTimeout(function () { a.toast('⚔️ 答錯！戰爭踐踏鎖定已解除（聚氣與守護之盾不退還）', 1); }, 1800);
+  rerender();
+ });
+ return true;
+}
+
+// 死亡自動解鎖（不退還資源）
+function checkStompDeath() {
+ var a = A();
+ if (!a || !a.state || !a.state.gameData) return;
+ var p = myData();
+ if (!p || (p.hp || 0) > 0) return;
+ var idx = pendingStomp();
+ if (idx === null) return;
+ var key = 'stomp_' + a.state.classId + '_' + (a.state.gameData.round || 1) + '_' + idx + '_' + a.state.myName;
+ if (_deathUnlocking[key]) return;
+ _deathUnlocking[key] = true;
+ var me = a.state.myName;
+ releaseStomp(idx, me).then(function () {
+  if (a.state.selectedCardIndex === idx) { a.state.selectedCardIndex = null; if (a.renderFormulaInput) a.renderFormulaInput(); }
+  a.toast('💀 重傷倒地，戰爭踐踏鎖定已自動解除（聚氣與守護之盾不退還）', 1);
+  rerender();
+ }).catch(function () { delete _deathUnlocking[key]; });
+}
+
+// 答對閘門：鎖定本人的戰爭踐踏卡，先開極速連擊；結束後以 replay 重新走答對分支結算
+function stompGate(card, idx) {
+ var a = A();
+ if (!a || !a.state || !card || !a.state.gameData) return false;
+ if (_stompReplay) return false;
+ var me = a.state.myName;
+ if (card.stompLock !== me || card.soloLockedBy !== me) return false;
+ if (_stompBusy) return true;
+ var ui = window.ADV_KNIGHT_UI;
+ if (!ui || !ui.runCombo) { releaseStomp(idx, me); a.toast('❌ 戰爭踐踏演出模組未載入，已解除鎖定', 1); return true; }
+ _stompBusy = true;
+ a.state.isSkillProcessing = true;
+ var roundAt = a.state.gameData.round || 1;
+ ui.runCombo({ number: card.number, caster: me }).then(function (r) {
+  _stompBusy = false;
+  a.state.isSkillProcessing = false;
+  var g = a.state.gameData;
+  var mon = g && g.activeMonster;
+  var pc = g && g.pyramid ? g.pyramid[idx] : null;
+  var ok = !!(g && g.status === 'playing' && (g.round || 1) === roundAt && mon && mon.state === 'battle' &&
+              pc && !pc.isTaken && pc.soloLockedBy === me && pc.stompLock === me);
+  if (!ok || !r || r.reason === 'abort') {
+   releaseStomp(idx, me);
+   a.toast('⚠️ 戰爭踐踏中斷（換局／怪物已被擊殺／遊戲結束），鎖定已解除', 1);
+   return;
+  }
+  _stompResult = { idx: idx, hits: r.hits, bonus: comboBonus(r.hits) };
+  _stompReplay = true;
+  try { a.state.selectedCardIndex = idx; a.submitAnswer(); }
+  catch (err) { console.error('戰爭踐踏結算錯誤', err); }
+  finally { _stompReplay = false; }
+  if (_stompResult) { _stompResult = null; releaseStomp(idx, me); a.toast('⚠️ 戰爭踐踏結算未完成，鎖定已解除', 1); }
+ }).catch(function (err) {
+  _stompBusy = false; _stompReplay = false; a.state.isSkillProcessing = false;
+  console.error('戰爭踐踏連擊錯誤', err);
+  releaseStomp(idx, me);
+  a.toast('⚠️ 戰爭踐踏發生錯誤，鎖定已解除', 1);
+ });
+ return true;
+}
+
+// 結算：答對分支呼叫；寫入總傷 metadata、暈眩、同步事件（僅寫 updates，不直接寫 DB）
+function stompFor(card, idx, lockDmg, updates, ctx) {
+ var a = A();
+ if (!a || !a.state || !a.state.gameData || !_stompResult || _stompResult.idx !== idx) return null;
+ if (!card || card.soloLockedBy !== a.state.myName || card.stompLock !== a.state.myName) return null;
+ var r = _stompResult; _stompResult = null;
+ var lock = Math.round(Number(lockDmg) || 0);
+ var res = { kind: 'knight', idx: idx, lockNumber: card.number, lockDmg: lock, hits: r.hits, bonus: r.bonus,
+  totalDmg: lock + r.bonus, stun: KNIGHT.stunRounds, ctx: ctx || {} };
+ updates['pyramid/' + idx + '/stompLock'] = null;
+ updates['activeMonster/stunRounds'] = KNIGHT.stunRounds;
+ if (a.state.gameData.activeMonster) a.state.gameData.activeMonster.stunRounds = KNIGHT.stunRounds;
+ var id = Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+ a.state.lastStompVfxId = id;
+ updates['stompVfxTrigger'] = JSON.parse(JSON.stringify({ id: id, time: Date.now(), caster: a.state.myName, res: stompSyncPayload(res) }));
+ stompShow(res, a.state.myName, true);
+ return res;
+}
+function stompSyncPayload(res) {
+ return { idx: res.idx, lockNumber: res.lockNumber, lockDmg: res.lockDmg, hits: res.hits, bonus: res.bonus, totalDmg: res.totalDmg, stun: res.stun };
+}
+function stompShow(res, caster, local) {
+ if (!window.ADV_KNIGHT_UI || !res) return null;
+ return window.ADV_KNIGHT_UI.show(res, caster, !!local);
+}
+// 戰鬥訊息合併拆解：每個數字都可加總核對
+function stompLogPart(res) {
+ var ctx = res.ctx || {};
+ var c = Object.assign({}, ctx.calc || {});
+ var pet = Math.max(0, Number(ctx.petDamage) || 0);
+ var t = window.ADV._buildTargetExpr(c, ctx.equipItems);
+ var rawTarget = t.value + pet;
+ var inner = t.text + (pet > 0 ? ' ＋寵物 +' + pet + (t.text.indexOf('＝') !== -1 ? '＝' + rawTarget : '') : '');
+ return res.totalDmg + ' 點傷害！〔⚔️戰爭踐踏：鎖定卡 ' + res.lockDmg + ' 點（' + inner + '）＋ 戰爭踐踏連擊（答對 ' +
+  res.hits + '/' + KNIGHT.comboMax + ' 題，+' + res.bonus + ' 點）＝ ' + res.lockDmg + ' ＋ ' + res.bonus + ' ＝ ' + res.totalDmg +
+  '〕 💫 震暈怪物 1 回合';
+}
+
+// 畫面：怪物暈眩徽章（隨 decorate 每 600ms 更新）
+function decorateStun() {
+ if (typeof document === 'undefined') return;
+ var a = A(); var gd = a && a.state ? a.state.gameData : null; var m = gd && gd.activeMonster;
+ var host = document.getElementById('active-monster-card');
+ if (!host) return;
+ var old = document.getElementById('adv-stun-badge');
+ var on = !!(m && m.stunRounds > 0 && m.state === 'battle');
+ if (!on) { if (old) old.remove(); return; }
+ var txt = '💫 暈眩中（剩餘 ' + m.stunRounds + ' 回合）';
+ if (!old) {
+  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  host.insertAdjacentHTML('beforeend', '<div id="adv-stun-badge" style="position:absolute;left:50%;top:-12px;transform:translateX(-50%);z-index:45;white-space:nowrap;background:rgba(120,53,15,.96);color:#fef3c7;border:2px solid #fde68a;border-radius:9999px;font-size:12px;font-weight:900;padding:2px 10px;box-shadow:0 0 14px rgba(250,204,21,1);pointer-events:none">' + txt + '</div>');
+ } else if (old.textContent !== txt) old.textContent = txt;
+}
+
+function advBtn(p) { return ultBtn(p) || rangerBtn(p) || stompBtn(p); }
+function shieldText(p, dmg, normal) { return shieldOn(p) ? '🛡️守護之盾免疫' : (normal + dmg); }
+function musouInfo() { var a = A(); var p = myData(); if (a && a.toast) a.toast(musouStatusText(p) || '🔥 無雙狀態', 1); }
+function decorateMusouLabels() {
+ if (typeof document === 'undefined') return;
+ var p = myData(); var nm = musouName(p); var on = shieldOn(p);
+ var els = document.querySelectorAll('[data-musou-label]');
+ for (var i = 0; i < els.length; i++) { if (els[i].textContent !== nm) els[i].textContent = nm; }
+ var tip = on ? (nm + '：傷害免疫（剩餘 ' + (p.musouRounds || 0) + ' 回合）') : (nm + '狀態：可解圖騰發亮指示');
+ var ts = document.querySelectorAll('[data-musou-title]');
+ for (var j = 0; j < ts.length; j++) { ts[j].title = tip; }
+}
+
+window.ADV = {version:'v4.9.6.1.6',
     ASSET: ASSET,
     CLASSES: CLASSES,
     STAR: STAR,
@@ -702,7 +1070,7 @@
     useTriple: useTriple,
     cancelTriple: cancelTriple,
     onSelectTriple: onSelectTriple,
-    onWrongAnswer: onWrongAnswer
+    onWrongAnswer:onWrongAnswer,isKnight:isKnight,musouCut:musouCut,shieldOn:shieldOn,musouName:musouName,myMusouName:myMusouName,readyNameFor:readyNameFor,musouTag:musouTag,musouHitTxt:musouHitTxt,musouToast:musouToast,musouStatusText:musouStatusText,musouCastToast:musouCastToast,musouBtnTitle:musouBtnTitle,shieldText:shieldText,stompBtn:stompBtn,advBtn:advBtn,useStomp:useStomp,onSelectStomp:onSelectStomp,cancelStomp:cancelStomp,stompGate:stompGate,stompFor:stompFor,stompLogPart:stompLogPart,stompShow:stompShow,stompPending:stompPending,stompReady:stompReady,pendingStomp:pendingStomp,decorateStun:decorateStun,decorateMusouLabels:decorateMusouLabels,musouInfo:musouInfo,comboBonus:comboBonus,stunAfterRound:stunAfterRound,checkStompDeath:checkStompDeath,stompWrong:stompWrong
   };
 })();
 </script>
@@ -1446,6 +1814,850 @@
   window.ADV.tripleLogPart = tripleLogPart;
 })();
 </script>
+<script id="adv-knight-anim">
+/* ===== [v4.9.6.1.6] 守護騎士・戰爭踐踏【方案 A：原位處決威力強化版】＋ 1 分鐘極速連擊 =====
+ * 核心升級：
+ *  1. 徹底修復魔物卡替身跑位：移除 .is-in-battle（避免 !important 覆蓋 fixed 座標）、關閉 transition，演出時隱藏底下原卡杜絕雙重殘影（finally 保證還原）。
+ *  2. 怪物卡維持原位展示，所有環繞特效與文字具備智慧邊界防裁切（右上角戰鬥位亦能完整呈現聖盾、地裂與暴擊跳字）。
+ *  3. 強化「一擊定乾坤」重量感節奏：
+ *     - 第 ① 拍（680ms）：鎖定卡先金紅浮起蓄能 260ms → 震碎爆散碎片並射出粗壯雙層能量光束灌入原位魔物。
+ *     - 第 ② 拍（720–1220ms）：魔物腳下展開透視地震環＋防切邊連擊累加膠囊（+10→…→+100），滿 10 踏爆發熾白金焰。
+ *     - 第 ③ 拍（約 1520ms 三段重擊）：
+ *         a) 高空現身蓄勢（360ms）：聖金戰盾於魔物上方視窗內霸氣浮現、金焰暴漲上提蓄力（看清盾牌細節）；
+ *         b) 重力光柱猛砸（190ms）：由上而下垂直金紅隕光柱＋殘影高速重砸命中；
+ *         c) 命中頓幀＋裂地噴發（970ms）：白閃衝擊幀＋slash/hit1 雙重音效＋130ms 定格頓幀＋魔物劇烈壓扁回彈＋腳下熔岩大地龜裂＆二次岩漿脈動＋14 顆熔岩碎石飛濺＋魔物旁瞬間炸出「−總傷害」暴擊大字！
+ *     - 第 ④ 拍（820ms）：立體雙環金色 SVG 暈眩光環＋高對比「💫 暈眩 1 回合」＋魔物昏迷左右搖晃，隨後乾淨收斂。
+ *     - 第 ⑤ 拍（2100ms）：深黑曜石底襯＋高對比純白結算大字（動態避開魔物區），平順退場後觸發 toast。
+ *  4. 全程關閉全螢幕手機怪異震屏，嚴格分幕退場不疊圖。
+ */
+(function () {
+'use strict';
+
+/* =========================================================================
+ ⚙️ 【戰爭踐踏動畫與連擊自訂設定區】想微調節奏或圖案尺寸，直接改這裡即可！
+ ========================================================================= */
+var STOMP_CONFIG = {
+ // 一、時間設定（毫秒 ms；數字越大越慢／停留越久）
+ TIMING: {
+  introIn: 340,        // 前搖展開時間
+  introHold: 880,      // 前搖「戰爭踐踏」大字停留
+  introOut: 260,       // 前搖乾淨退場
+  comboSec: 60,        // 極速連擊時間（秒）
+  bannerHold: 1000,    // 連擊結束提示停留
+  dimFadeIn: 260,      // 暗幕淡入
+  beat1Charge: 260,    // 第 ① 拍：鎖定卡發光浮起蓄能時間
+  beat1Beam: 420,      // 第 ① 拍：震碎化為金紅能量束衝入魔物時間
+  beat2Min: 720,       // 第 ② 拍：蓄力地震環最短時長（低連擊）
+  beat2Max: 1220,      // 第 ② 拍：蓄力地震環最長時長（高連擊）
+  beat3Poise: 360,     // 第 ③ 拍 a：聖金戰盾高空現身蓄勢懸停（看清盾牌細節）
+  beat3Drop: 190,      // 第 ③ 拍 b：重力加速垂直猛砸時間
+  beat3HitStop: 130,   // 第 ③ 拍 c：命中瞬間定格頓幀（Hit-Stop 重量感關鍵）
+  beat3Hold: 860,      // 第 ③ 拍 d：熔岩大地龜裂＋岩漿二次脈動＋暴擊數字停留
+  beat3Out: 260,       // 第 ③ 拍 e：盾牌與裂焰乾淨退場
+  beat4: 820,          // 第 ④ 拍：暈眩光環確立與魔物昏迷搖晃
+  beat4Out: 220,       // 第 ④ 拍：暈眩特效收斂至魔物本體
+  beat5Hold: 2000,     // 第 ⑤ 拍：乾淨結算大字停留
+  beat5Out: 340        // 第 ⑤ 拍：結算與暗幕平順退去
+ },
+ // 二、圖案尺寸（像素 px；會自動依螢幕寬度與邊界安全微調）
+ SIZE: {
+  icon: 88,            // 前搖圓形技能圖示（電腦版）
+  iconMobile: 62,      // 前搖圓形技能圖示（手機版）
+  shieldW: 250,        // 第 ③ 拍：聖金戰盾基準寬度（電腦版）
+  shieldWMobile: 186,  // 第 ③ 拍：聖金戰盾基準寬度（手機版，原位右上角不切邊）
+  cracksW: 420,        // 第 ③ 拍：熔岩大地龜裂寬度（電腦版 16:9）
+  cracksWMobile: 290,  // 第 ③ 拍：熔岩大地龜裂寬度（手機版 16:9）
+  ringW: 310,          // 第 ② 拍：腳下蓄力地震環寬度（電腦版）
+  ringWMobile: 220,    // 第 ② 拍：腳下蓄力地震環寬度（手機版）
+  burstW: 290,         // 第 ③ 拍：火焰炸地寬度
+  stunW: 168           // 第 ④ 拍：魔物頭頂立體暈眩光環寬度
+ },
+ // 三、全螢幕震動（維持關閉，避免手機端畫面晃動怪異）
+ SHAKE: { enabled: false }
+};
+
+var ART = {
+ shield: 'https://raw.githubusercontent.com/aodzone1/game-assets/main/misc/advanced_classes/20261130-211755_iria_vfx_war_stomp_shield.png',
+ cracks: 'https://raw.githubusercontent.com/aodzone1/game-assets/main/misc/advanced_classes/20261130-211755_phv9_vfx_war_stomp_cracks.png',
+ fireRing: 'https://class.kh.edu.tw/sites/30033/upload_file/6/4%E7%81%AB%E7%84%B0%E5%9C%B0%E7%92%B0%E7%89%B9%E6%95%88.png',
+ burst: 'https://class.kh.edu.tw/sites/30033/upload_file/6/%E7%81%AB%E7%84%B0%E7%82%B8%E5%9C%B0(%E5%8E%BB%E8%83%8C).png',
+ flash: 'https://class.kh.edu.tw/sites/30033/upload_file/6/7%E9%BB%83%E5%85%89%E7%82%B8%E8%A3%82%E7%89%B9%E6%95%88.png',
+ glow: 'https://class.kh.edu.tw/sites/30033/upload_file/6/6%E9%BB%83%E5%85%89%E8%83%8C%E6%99%AF%E7%89%B9%E6%95%88.png',
+ wave: 'https://class.kh.edu.tw/sites/30033/upload_file/6/%E6%94%BB%E6%93%8A%E6%B3%A2.png'
+};
+
+var _hiddenOrigMonster = null;
+var _hiddenOrigVis = '';
+function hideOrigMonster(el) {
+ restoreOrigMonster();
+ if (!el) return;
+ _hiddenOrigMonster = el;
+ _hiddenOrigVis = el.style.visibility || '';
+ el.style.visibility = 'hidden';
+}
+function restoreOrigMonster() {
+ if (_hiddenOrigMonster) {
+  try { _hiddenOrigMonster.style.visibility = _hiddenOrigVis; } catch (e) {}
+  _hiddenOrigMonster = null;
+  _hiddenOrigVis = '';
+ }
+}
+
+// 預載核心去背圖，避免首次開招閃頓
+(function preload() {
+ try {
+  if (typeof Image === 'undefined') return;
+  [ART.shield, ART.cracks, ART.fireRing, ART.burst, ART.flash].forEach(function (u) { var im = new Image(); im.src = u; });
+ } catch (e) {}
+})();
+
+function A() { return (typeof app !== 'undefined') ? app : null; }
+function sfx(name) {
+ try { var a = A(); if (a && typeof a.playSe === 'function') a.playSe(name); } catch (e) {}
+}
+function iconUrl() { return (window.ADV && ADV.ASSET && ADV.ASSET.ult && ADV.ASSET.ult.knight) || ''; }
+function isMobile() { return (typeof window !== 'undefined') && window.innerWidth < 768; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function esc(s) {
+ return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+}
+function mk(css, html) {
+ var d = document.createElement('div');
+ d.style.cssText = css;
+ if (html !== undefined) d.innerHTML = html;
+ return d;
+}
+function freshLayer() {
+ restoreOrigMonster();
+ var old = document.getElementById('adv-stomp-layer');
+ if (old) old.remove();
+ var l = document.createElement('div');
+ l.id = 'adv-stomp-layer';
+ l.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:10030;overflow:hidden';
+ document.body.appendChild(l);
+ return l;
+}
+function getLayer() {
+ var l = document.getElementById('adv-stomp-layer');
+ if (!l) {
+  l = document.createElement('div');
+  l.id = 'adv-stomp-layer';
+  l.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:10030;overflow:hidden';
+  document.body.appendChild(l);
+ }
+ return l;
+}
+function wait(ms) { return new Promise(function (r) { setTimeout(r, Math.max(0, ms || 0)); }); }
+function reduced() {
+ try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+}
+function play(el, frames, opt) {
+ var dur = (opt && opt.duration) || 0, delay = (opt && opt.delay) || 0;
+ if (!el || !el.animate) return wait(dur + delay);
+ try { return el.animate(frames, opt).finished.catch(function () {}); }
+ catch (e) { return wait(dur + delay); }
+}
+function rectOf(id) {
+ var n = (typeof id === 'string') ? document.getElementById(id) : id;
+ if (!n) return null;
+ var r = n.getBoundingClientRect();
+ if (!r || r.width <= 0 || r.height <= 0) return null;
+ return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height, node: n };
+}
+
+/* 精準原位替身複製：徹底剝除 .is-in-battle（含 !important 偏移）與 CSS transition，1:1 鎖定原座標！ */
+function makeClone(id, zIndex) {
+ var r = rectOf(id);
+ if (!r || !r.node) return null;
+ var c = document.createElement('div');
+ c.className = String(r.node.className || '');
+ [
+  'is-in-battle', 'monster-attacking', 'cursor-pointer', 'ring-4', 'opacity-0',
+  'pointer-events-none', 'animate-pulse', 'adv-triple-ring', 'adv-solo-ring', 'adv-stomp-ring'
+ ].forEach(function (cls) { c.classList.remove(cls); });
+ // 移除 tailwind animate-[...] 浮動動畫類別，避免干擾 WAAPI 受擊動畫
+ Array.prototype.slice.call(c.classList).forEach(function (cls) {
+  if (cls.indexOf('animate-') === 0) c.classList.remove(cls);
+ });
+ c.innerHTML = r.node.innerHTML;
+ var dupBadge = c.querySelector('#adv-stun-badge');
+ if (dupBadge) dupBadge.remove();
+ c.style.cssText = '';
+ c.style.position = 'fixed';
+ c.style.margin = '0';
+ c.style.right = 'auto';
+ c.style.bottom = 'auto';
+ c.style.left = r.x + 'px';
+ c.style.top = r.y + 'px';
+ c.style.width = r.w + 'px';
+ c.style.height = r.h + 'px';
+ c.style.transform = 'translate(-50%,-50%)';
+ c.style.transformOrigin = '50% 82%';
+ c.style.transition = 'none';
+ c.style.animation = 'none';
+ c.style.zIndex = String(zIndex || 5);
+ c.style.pointerEvents = 'none';
+ c.style.opacity = '1';
+ return { node: c, rect: r };
+}
+
+/* 極速連擊純狀態機（可單元測試） */
+function comboReduce(st, ev) {
+ var base = { hits: 0, max: 10, over: false, reason: null, bonus: 0 };
+ st = st ? Object.assign({}, st) : base;
+ if (!ev || ev.type === 'init') return st;
+ if (st.over) return st;
+ if (ev.type === 'answer') {
+  if (ev.correct) {
+   st.hits = Math.min(st.max, st.hits + 1);
+   st.bonus = st.hits * 10;
+   if (st.hits >= st.max) { st.over = true; st.reason = 'perfect'; }
+  } else { st.over = true; st.reason = 'wrong'; }
+ } else if (ev.type === 'timeout') { st.over = true; st.reason = 'timeout'; }
+ else if (ev.type === 'abort') { st.over = true; st.reason = 'abort'; }
+ return st;
+}
+
+/* ---------- 開場前搖：金赤裂幕＋圓形圖示＋戰爭踐踏大字（退場乾淨不殘留） ---------- */
+function playIntro(L) {
+ var T = STOMP_CONFIG.TIMING, S = STOMP_CONFIG.SIZE;
+ var icSz = isMobile() ? (S.iconMobile || 62) : (S.icon || 88);
+ var st = mk('position:absolute;inset:0;z-index:20;pointer-events:none');
+ L.appendChild(st);
+ var dim = mk('position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at 50% 45%,rgba(120,25,18,.68),rgba(8,6,14,.94))');
+ var slashBeam = mk('position:absolute;left:-60%;top:32%;width:52%;height:36%;opacity:0;transform:skewX(-20deg);background:linear-gradient(90deg,rgba(185,28,28,0),rgba(217,119,6,.55) 32%,rgba(254,243,199,.95) 50%,rgba(220,38,38,.55) 68%,rgba(185,28,28,0));filter:blur(6px)');
+ var wrap = mk('position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);width:min(94vw,660px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:0 12px;box-sizing:border-box');
+ var ic = mk('width:' + icSz + 'px;height:' + icSz + 'px;border-radius:50%;overflow:hidden;border:3px solid #fde68a;box-shadow:0 0 26px rgba(245,158,11,.95),0 0 48px rgba(220,38,38,.8);opacity:0;background:#1c0a00;flex-shrink:0',
+  '<img src="' + iconUrl() + '" style="width:100%;height:100%;object-fit:cover;transform:scale(1.1);display:block">');
+ var tt = mk('opacity:0;font-weight:900;font-size:clamp(38px,10vw,86px);line-height:1.08;letter-spacing:.16em;color:#ffffff;text-shadow:0 3px 0 #450a0a,0 0 18px rgba(245,158,11,.95),0 0 36px rgba(220,38,38,.9)', '戰爭踐踏');
+ var sb = mk('opacity:0;font-weight:800;font-size:clamp(13px,2.8vw,18px);letter-spacing:.14em;color:#fef3c7;background:rgba(15,8,12,.72);border:1px solid rgba(251,191,36,.55);padding:3px 16px;border-radius:9999px;text-shadow:0 1px 4px rgba(0,0,0,.95)', '守護騎士 · 聖盾震地・大地崩裂');
+ wrap.appendChild(ic); wrap.appendChild(tt); wrap.appendChild(sb);
+ [dim, slashBeam, wrap].forEach(function (n) { st.appendChild(n); });
+ var t0 = T.introIn;
+ sfx('charge');
+ return Promise.all([
+  play(dim, [{ opacity: 0 }, { opacity: 1 }], { duration: t0, fill: 'forwards' }),
+  play(slashBeam, [{ left: '-60%', opacity: 0 }, { opacity: .95, offset: 0.3 }, { left: '120%', opacity: 0 }], { duration: t0 + 360, easing: 'cubic-bezier(.4,0,.2,1)' }),
+  play(ic, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1.1)', offset: 0.6 }, { opacity: 1, transform: 'scale(1)' }], { duration: t0 + 140, fill: 'forwards' }),
+  play(tt, [{ opacity: 0, transform: 'scale(1.9)' }, { opacity: 1, transform: 'scale(1)' }], { duration: t0 + 100, fill: 'forwards', easing: 'cubic-bezier(.2,.9,.3,1.15)' }),
+  play(sb, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: t0 + 160, delay: t0 * 0.45, fill: 'forwards' })
+ ]).then(function () { return wait(T.introHold); })
+  .then(function () { return play(st, [{ opacity: 1 }, { opacity: 0 }], { duration: T.introOut, fill: 'forwards' }); })
+  .then(function () { st.remove(); });
+}
+
+/* ---------- 極速連擊面板（冥想題庫＋60 秒＋10 格能量槽） ---------- */
+function openPanel() {
+ var ov = mk('position:fixed;inset:0;z-index:10040;background:rgba(8,6,14,.78);display:flex;align-items:center;justify-content:center;pointer-events:auto;touch-action:manipulation;user-select:none;padding:10px;box-sizing:border-box');
+ var box = mk('position:relative;width:min(94vw,410px);max-height:92vh;overflow-y:auto;border-radius:22px;border:3px solid #fb923c;background:linear-gradient(180deg,#450a0a,#1c0a00 60%,#0f0500);box-shadow:0 0 34px rgba(239,68,68,.8),0 0 60px rgba(251,146,60,.45);color:#fef3c7;padding:0 0 14px');
+ box.innerHTML =
+  '<div style="background:linear-gradient(90deg,#991b1b,#d97706,#991b1b);padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+   '<div style="font-weight:900;font-size:clamp(15px,4.2vw,18px);color:#fff;text-shadow:0 2px 0 #450a0a">⚔️ 戰爭踐踏・極速連擊</div>' +
+   '<div style="font-size:11px;color:#fff;background:rgba(0,0,0,.55);padding:2px 8px;border-radius:9999px;white-space:nowrap">限時 60 秒 · 最多 10 踏</div></div>' +
+  '<div style="padding:12px 14px 0">' +
+   '<div style="display:flex;justify-content:space-between;align-items:flex-end">' +
+    '<div><div style="font-size:11px;opacity:.85">剩餘時間</div><div data-k="sec" style="font-size:44px;font-weight:900;line-height:1;color:#fff;text-shadow:0 0 12px rgba(251,146,60,.95),0 2px 0 #450a0a;transform-origin:left center;transition:color .2s">60</div></div>' +
+    '<div style="text-align:right"><div style="font-size:11px;opacity:.85">連踏進度</div><div data-k="prog" style="font-size:26px;font-weight:900;color:#fff">第 0 / 10 踏</div></div></div>' +
+   '<div style="margin-top:8px;height:12px;border-radius:9999px;background:#1f2937;border:1px solid #7f1d1d;overflow:hidden"><div data-k="bar" style="height:100%;width:100%;background:linear-gradient(90deg,#fde68a,#f97316,#dc2626);transition:background .25s"></div></div>' +
+   '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">' +
+    '<div data-k="dmg" style="font-size:32px;font-weight:900;color:#fde68a;text-shadow:0 0 14px rgba(251,146,60,.95),0 2px 0 #450a0a">+0</div>' +
+    '<div style="font-size:11px;opacity:.9;text-align:right">累積踐踏傷害<br>（答錯／超時皆保留）</div></div>' +
+   '<div data-k="cells" style="display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin-top:8px"></div>' +
+   '<div data-k="q" style="margin-top:12px;text-align:center;font-family:monospace;font-size:clamp(22px,6vw,30px);font-weight:900;color:#fff;background:rgba(0,0,0,.6);border:2px solid #991b1b;border-radius:14px;padding:10px;min-height:52px"></div>' +
+   '<div data-k="opts" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"></div>' +
+   '<div data-k="banner" style="margin-top:10px;text-align:center;font-weight:900;min-height:24px;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.9)"></div>' +
+  '</div>';
+ ov.appendChild(box);
+ document.body.appendChild(ov);
+ var cells = box.querySelector('[data-k="cells"]');
+ for (var i = 0; i < 10; i++) {
+  var c = mk('height:14px;border-radius:4px;border:1px solid #7f1d1d;background:#1f2937;transition:background .2s,box-shadow .2s');
+  cells.appendChild(c);
+ }
+ var q = function (k) { return box.querySelector('[data-k="' + k + '"]'); };
+ return { ov: ov, box: box, sec: q('sec'), prog: q('prog'), bar: q('bar'), dmg: q('dmg'), cells: cells, qEl: q('q'), opts: q('opts'), banner: q('banner'), lastSec: -1 };
+}
+function pulseCell(P, n) {
+ var c = P.cells.children;
+ for (var i = 0; i < c.length; i++) {
+  c[i].style.background = i < n ? (n >= 10 ? 'linear-gradient(180deg,#ffffff,#fde047)' : 'linear-gradient(180deg,#fef08a,#f97316)') : '#1f2937';
+  c[i].style.boxShadow = i < n ? '0 0 10px rgba(251,146,60,1)' : 'none';
+ }
+}
+function renderPanel(P, st, remainMs, totalMs) {
+ var secNum = Math.max(0, Math.ceil(remainMs / 1000));
+ P.sec.textContent = String(secNum);
+ P.bar.style.width = Math.max(0, Math.min(100, (remainMs / totalMs) * 100)) + '%';
+ P.prog.textContent = '第 ' + st.hits + ' / 10 踏';
+ P.dmg.textContent = '+' + st.bonus;
+ pulseCell(P, st.hits);
+ if (secNum <= 10 && secNum > 0) {
+  P.sec.style.color = '#fca5a5';
+  P.sec.style.textShadow = '0 0 16px rgba(239,68,68,1),0 2px 0 #450a0a';
+  P.bar.style.background = 'linear-gradient(90deg,#fca5a5,#ef4444,#991b1b)';
+  if (P.lastSec !== secNum && !reduced()) {
+   play(P.sec, [{ transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 280, easing: 'ease-out' });
+  }
+ } else {
+  P.sec.style.color = '#ffffff';
+  P.sec.style.textShadow = '0 0 12px rgba(251,146,60,.95),0 2px 0 #450a0a';
+  P.bar.style.background = 'linear-gradient(90deg,#fde68a,#f97316,#dc2626)';
+ }
+ P.lastSec = secNum;
+}
+function hitFx(P) {
+ sfx('hit1');
+ if (!reduced()) {
+  play(P.dmg, [{ transform: 'scale(1.28)' }, { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' });
+ }
+ var w = mk('position:absolute;left:50%;top:42%;width:150px;height:150px;margin:-75px 0 0 -75px;opacity:0;pointer-events:none;background:url("' + ART.wave + '") center/contain no-repeat');
+ var t = mk('position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font-weight:900;font-size:34px;color:#ffffff;text-shadow:0 2px 0 #7c2d12,0 0 14px rgba(251,146,60,1);pointer-events:none;white-space:nowrap', '+10');
+ P.box.appendChild(w); P.box.appendChild(t);
+ play(w, [{ opacity: .9, transform: 'scale(.45)' }, { opacity: 0, transform: 'scale(1.5)' }], { duration: 400 }).then(function () { w.remove(); });
+ play(t, [{ opacity: 1, transform: 'translate(-50%,-50%) scale(.7)' }, { opacity: 0, transform: 'translate(-50%,-150%) scale(1.2)' }], { duration: 580 }).then(function () { t.remove(); });
+}
+
+function runCombo() {
+ var app = A();
+ var T = STOMP_CONFIG.TIMING;
+ return new Promise(function (resolve) {
+  var L = freshLayer();
+  playIntro(L).then(function () {
+   L.remove();
+   if (!app || !app.state || !app.state.gameData || app.state.gameData.status !== 'playing') {
+    return resolve({ hits: 0, bonus: 0, reason: 'abort' });
+   }
+   var roundAt = app.state.gameData.round || 1;
+   var st = comboReduce(null, { type: 'init' });
+   var P = openPanel();
+   var total = T.comboSec * 1000, t0 = Date.now(), ans = null, busy = false, done = false, timer = null;
+
+   function clearMed() {
+    if (app.state.meditationTimerInterval) { clearInterval(app.state.meditationTimerInterval); app.state.meditationTimerInterval = null; }
+   }
+   function nextQ() {
+    try { app.generateMeditationQuestion(); } catch (e) { return false; }
+    clearMed();
+    var qEl = document.getElementById('meditation-question');
+    var wrap = document.getElementById('meditation-options');
+    if (!qEl || !wrap) return false;
+    ans = Number(app.state.meditationAns);
+    var vals = [];
+    wrap.querySelectorAll('button').forEach(function (b) { vals.push(String(b.textContent).trim()); });
+    if (!vals.length || !isFinite(ans)) return false;
+    P.qEl.textContent = String(qEl.textContent || '').replace('=?', '').trim() + ' = ?';
+    P.opts.innerHTML = '';
+    vals.forEach(function (v) {
+     var b = document.createElement('button');
+     b.type = 'button';
+     b.textContent = v;
+     b.style.cssText = 'background:linear-gradient(180deg,#dc2626,#991b1b);color:#fff;font-weight:900;font-size:22px;min-height:54px;padding:12px 0;border-radius:12px;border:1px solid rgba(254,240,138,.4);border-bottom:4px solid #450a0a;box-shadow:0 4px 12px rgba(0,0,0,.45);cursor:pointer;transition:transform .08s,filter .12s';
+     b.onpointerdown = function () { b.style.transform = 'scale(.95)'; b.style.filter = 'brightness(1.16)'; };
+     b.onpointerup = b.onpointerleave = function () { b.style.transform = ''; b.style.filter = ''; };
+     b.onclick = function () { pick(Number(v)); };
+     P.opts.appendChild(b);
+    });
+    return true;
+   }
+   function finish(reason) {
+    if (done) return;
+    done = true;
+    clearInterval(timer); clearMed();
+    if (reason === 'abort') { P.ov.remove(); return resolve({ hits: st.hits, bonus: st.bonus, reason: 'abort' }); }
+    var txt = reason === 'perfect' ? '🔥 完美十連踏！熾白金焰蓄滿，+100 踐踏傷害'
+      : (reason === 'wrong' ? '連擊中斷！保留累積踐踏傷害 +' + st.bonus
+      : '時間到！保留累積踐踏傷害 +' + st.bonus);
+    P.banner.textContent = txt;
+    if (reason === 'perfect') {
+     sfx('charge');
+     var fl = mk('position:absolute;left:50%;top:50%;width:260px;height:260px;margin:-130px 0 0 -130px;opacity:0;pointer-events:none;background:url("' + ART.flash + '") center/contain no-repeat');
+     P.box.appendChild(fl);
+     play(fl, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.2)', offset: 0.3 }, { opacity: 0, transform: 'scale(1.4)' }], { duration: 600 }).then(function () { fl.remove(); });
+    }
+    wait(T.bannerHold).then(function () {
+     P.ov.remove();
+     resolve({ hits: st.hits, bonus: st.bonus, reason: reason });
+    });
+   }
+   function pick(v) {
+    if (done || busy) return;
+    busy = true;
+    var ok = (v === ans);
+    st = comboReduce(st, { type: 'answer', correct: ok });
+    if (ok) hitFx(P);
+    else play(P.box, [{ borderColor: '#ef4444' }, { borderColor: '#fb923c' }], { duration: 300 });
+    renderPanel(P, st, Math.max(0, total - (Date.now() - t0)), total);
+    if (st.over) return finish(st.reason);
+    busy = false;
+    if (!nextQ()) finish('abort');
+   }
+   function tick() {
+    if (done) return;
+    var g = app.state.gameData;
+    if (!g || g.status !== 'playing' || (g.round || 1) !== roundAt || !g.activeMonster || g.activeMonster.state !== 'battle') return finish('abort');
+    var rem = total - (Date.now() - t0);
+    if (rem <= 0) { st = comboReduce(st, { type: 'timeout' }); renderPanel(P, st, 0, total); return finish('timeout'); }
+    renderPanel(P, st, rem, total);
+   }
+   renderPanel(P, st, total, total);
+   if (!nextQ()) return finish('abort');
+   timer = setInterval(tick, 100);
+  }).catch(function (err) {
+   console.error('戰爭踐踏連擊錯誤', err);
+   resolve({ hits: 0, bonus: 0, reason: 'abort' });
+  });
+ });
+}
+
+/* 放射熔岩火球與碎石粒子（第 ③ 拍命中瞬間噴發，加強打擊爆發力） */
+function spawnMagmaSparks(parent, cx, cy, vw) {
+ if (reduced()) return;
+ var colors = ['#ffffff', '#fef08a', '#fb923c', '#ef4444'];
+ for (var i = 0; i < 14; i++) {
+  var ang = (-Math.PI * 0.92) + (i / 13) * (Math.PI * 0.84) + (Math.random() - 0.5) * 0.18;
+  var dist = 58 + Math.random() * 95;
+  var tx = clamp(cx + Math.cos(ang) * dist, 10, vw - 10);
+  var ty = cy + Math.sin(ang) * dist * 0.72 - (20 + Math.random() * 35);
+  var endY = ty + 42 + Math.random() * 34;
+  var sz = 6 + Math.round(Math.random() * 6);
+  var col = colors[i % colors.length];
+  var sp = mk('position:fixed;left:0;top:0;width:' + sz + 'px;height:' + sz + 'px;margin:' + (-sz / 2) + 'px 0 0 ' + (-sz / 2) + 'px;border-radius:50%;opacity:0;background:' + col + ';box-shadow:0 0 12px 3px rgba(249,115,22,.95)');
+  parent.appendChild(sp);
+  play(sp, [
+   { opacity: 1, transform: 'translate(' + cx.toFixed(0) + 'px,' + cy.toFixed(0) + 'px) scale(1.2)' },
+   { opacity: 1, transform: 'translate(' + tx.toFixed(0) + 'px,' + ty.toFixed(0) + 'px) scale(.95)', offset: 0.55 },
+   { opacity: 0, transform: 'translate(' + tx.toFixed(0) + 'px,' + endY.toFixed(0) + 'px) scale(.25)' }
+  ], { duration: 540 + Math.round(Math.random() * 240), easing: 'cubic-bezier(.2,.7,.3,1)' }).then((function (el) { return function () { el.remove(); }; })(sp));
+ }
+}
+
+/* ---------- 方案 A 原位處決五拍演出（嚴格分幕退場・高空蓄勢＋命中頓幀＋暴擊跳字） ---------- */
+async function show(res, caster, local) {
+ if (!res) return;
+ var T = STOMP_CONFIG.TIMING, S = STOMP_CONFIG.SIZE;
+ var L = freshLayer();
+ var vw = window.innerWidth || 390, vh = window.innerHeight || 720;
+ var mob = isMobile();
+ var hits = Math.max(0, Math.min(10, Number(res.hits) || 0));
+ var lock = Number(res.lockDmg) || 0, bonus = Number(res.bonus) || 0, total = Number(res.totalDmg) || 0;
+ var perfect = hits >= 10;
+
+ try {
+  // 隊友端先播放完整前搖（退場乾淨後才進入第 ① 拍）
+  if (!local) { try { await playIntro(L); } catch (e) {} }
+
+  // ── 全程暗幕（z-index: 1）＋ 原位精準魔物替身（z-index: 5）＋ 鎖定卡替身（z-index: 5）──
+  var dim = mk('position:absolute;inset:0;z-index:1;opacity:0;background:radial-gradient(ellipse at 50% 42%,rgba(45,14,14,.56),rgba(4,5,12,.90))');
+  L.appendChild(dim);
+  play(dim, [{ opacity: 0 }, { opacity: 1 }], { duration: T.dimFadeIn, fill: 'forwards' });
+
+  var monClone = makeClone('active-monster-card', 5);
+  var lockClone = (res.idx !== undefined && res.idx !== null) ? makeClone('pyramid-card-' + res.idx, 5) : null;
+  if (monClone) {
+   hideOrigMonster(monClone.rect.node);
+   L.appendChild(monClone.node);
+  }
+  if (lockClone) L.appendChild(lockClone.node);
+
+  var monR = monClone ? monClone.rect : { x: vw / 2, y: vh * 0.28, top: vh * 0.16, bottom: vh * 0.40, w: mob ? 84 : 112, h: mob ? 118 : 192 };
+  var monX = monR.x, monY = monR.y, monTop = monR.top, monBot = monR.bottom;
+  var footY = monBot - Math.min(14, monR.h * 0.08);
+  var nearRight = (monX > vw * 0.62);
+
+  // 魔物原位背後襯一圈淡淡金紅戰場聚光，讓原位魔物在暗幕上焦點銳利
+  var monSpot = mk('position:fixed;left:' + monX + 'px;top:' + monY + 'px;width:' + Math.round(monR.w * 2.2) + 'px;height:' + Math.round(monR.h * 1.7) + 'px;transform:translate(-50%,-50%);z-index:2;opacity:0;background:radial-gradient(circle,rgba(245,158,11,.34) 0%,rgba(185,28,28,.16) 48%,rgba(0,0,0,0) 72%);pointer-events:none');
+  L.appendChild(monSpot);
+  play(monSpot, [{ opacity: 0 }, { opacity: 1 }], { duration: 280, fill: 'forwards' });
+
+  /* =====================================================================
+   * 第 ① 拍｜鎖定卡浮起蓄能 → 震碎化光灌入原位魔物（約 680ms）
+   * ===================================================================== */
+  var beat1 = mk('position:absolute;inset:0;z-index:7;pointer-events:none');
+  L.appendChild(beat1);
+  sfx('charge');
+
+  if (lockClone) {
+   var lr = lockClone.rect;
+   var lockGlow = mk('position:fixed;left:' + lr.x + 'px;top:' + lr.y + 'px;width:' + Math.round(lr.w * 2.3) + 'px;height:' + Math.round(lr.w * 2.3) + 'px;transform:translate(-50%,-50%) scale(.5);opacity:0;background:url("' + ART.glow + '") center/contain no-repeat');
+   beat1.appendChild(lockGlow);
+   // 1a. 先讓鎖定卡金紅發光浮起蓄能（260ms，眼睛清楚鎖定來源卡）
+   play(lockGlow, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.45)' }, { opacity: .95, transform: 'translate(-50%,-50%) scale(1.15)' }], { duration: T.beat1Charge, fill: 'forwards' });
+   await play(lockClone.node, [
+    { transform: 'translate(-50%,-50%) scale(1)', filter: 'brightness(1)' },
+    { transform: 'translate(-50%,-58%) scale(1.2)', filter: 'brightness(1.65) drop-shadow(0 0 18px #f59e0b) drop-shadow(0 0 30px #dc2626)' }
+   ], { duration: T.beat1Charge, fill: 'forwards', easing: 'ease-out' });
+
+   // 1b. 震碎爆開＋雙層粗壯金紅能量光束直射原位魔物中心（420ms）
+   sfx('hit1');
+   var cardFlash = mk('position:fixed;left:' + lr.x + 'px;top:' + lr.y + 'px;width:' + Math.round(lr.w * 2.4) + 'px;height:' + Math.round(lr.w * 2.4) + 'px;transform:translate(-50%,-50%) scale(.4);opacity:0;background:url("' + ART.flash + '") center/contain no-repeat');
+   beat1.appendChild(cardFlash);
+   play(lockClone.node, [
+    { transform: 'translate(-50%,-58%) scale(1.24)', opacity: 1, filter: 'brightness(2.4)' },
+    { transform: 'translate(-50%,-58%) scale(.25)', opacity: 0, filter: 'brightness(3)' }
+   ], { duration: 180, fill: 'forwards', easing: 'ease-in' });
+   play(cardFlash, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.35)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.2)', offset: 0.35 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1.5)' }], { duration: 340 });
+
+   var dx = monX - lr.x, dy = monY - lr.y;
+   var dist = Math.max(60, Math.hypot(dx, dy));
+   var ang = Math.atan2(dy, dx) * 180 / Math.PI;
+   var stream = mk('position:fixed;left:' + lr.x + 'px;top:' + lr.y + 'px;width:' + Math.min(240, Math.round(dist * 0.68)) + 'px;height:24px;margin-top:-12px;transform-origin:0 50%;border-radius:9999px;opacity:0;background:linear-gradient(90deg,rgba(220,38,38,0),rgba(239,68,68,.92) 35%,#fde047 78%,#ffffff);filter:blur(1px) drop-shadow(0 0 18px rgba(251,146,60,1))');
+   var orb = mk('position:fixed;left:0;top:0;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;opacity:0;background:radial-gradient(circle,#ffffff 0%,#fde047 48%,rgba(220,38,38,0) 76%);box-shadow:0 0 28px rgba(251,146,60,1)');
+   beat1.appendChild(stream); beat1.appendChild(orb);
+   play(stream, [
+    { opacity: 0, transform: 'rotate(' + ang + 'deg) translateX(0px) scaleX(.3)' },
+    { opacity: 1, transform: 'rotate(' + ang + 'deg) translateX(' + Math.round(dist * 0.32) + 'px) scaleX(1.15)', offset: 0.45 },
+    { opacity: 0, transform: 'rotate(' + ang + 'deg) translateX(' + Math.round(dist * 0.94) + 'px) scaleX(.25)' }
+   ], { duration: T.beat1Beam, easing: 'cubic-bezier(.38,0,.85,.42)' });
+   await play(orb, [
+    { opacity: 0, transform: 'translate(' + lr.x + 'px,' + lr.y + 'px) scale(.55)' },
+    { opacity: 1, transform: 'translate(' + (lr.x + dx * 0.52) + 'px,' + (lr.y + dy * 0.52) + 'px) scale(1.3)', offset: 0.5 },
+    { opacity: 0, transform: 'translate(' + monX + 'px,' + monY + 'px) scale(2.0)' }
+   ], { duration: T.beat1Beam, easing: 'cubic-bezier(.35,0,.85,.45)' });
+
+   // 能量擊中魔物瞬間微震受擊亮光
+   if (monClone) {
+    play(monClone.node, [
+     { transform: 'translate(-50%,-50%) scale(1)', filter: 'brightness(1)' },
+     { transform: 'translate(-50%,-50%) scale(1.06)', filter: 'brightness(1.65) drop-shadow(0 0 16px #f97316)', offset: 0.4 },
+     { transform: 'translate(-50%,-50%) scale(1)', filter: 'brightness(1)' }
+    ], { duration: 200 });
+   }
+   lockClone.node.remove();
+  } else {
+   var gather = mk('position:fixed;left:' + monX + 'px;top:' + monY + 'px;width:160px;height:160px;transform:translate(-50%,-50%);opacity:0;background:url("' + ART.flash + '") center/contain no-repeat');
+   beat1.appendChild(gather);
+   await play(gather, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(1.6)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(.8)', offset: 0.55 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(.35)' }], { duration: 480 });
+  }
+  beat1.remove(); // 嚴格退場：第 ① 拍清空
+
+  /* =====================================================================
+   * 第 ② 拍｜連踏蓄力衝擊（原位腳下地震環＋防切邊滾動累加，動態 720–1220ms）
+   * ===================================================================== */
+  var beat2 = mk('position:absolute;inset:0;z-index:3;pointer-events:none');
+  var beat2Top = mk('position:absolute;inset:0;z-index:8;pointer-events:none');
+  L.appendChild(beat2); L.appendChild(beat2Top);
+
+  var ringW = mob ? (S.ringWMobile || 220) : (S.ringW || 310);
+  var ringH = Math.round(ringW * 0.46);
+  // 圓心貼合魔物腳下，若貼近右框則微幅內縮避免右半圈被切掉
+  var ringX = clamp(monX, Math.round(ringW * 0.42), vw - Math.round(ringW * 0.42));
+  var eqRing = mk('position:fixed;left:' + ringX + 'px;top:' + footY + 'px;width:' + ringW + 'px;height:' + ringH + 'px;transform:translate(-50%,-50%) scale(.45);opacity:0;background:url("' + ART.fireRing + '") center/100% 100% no-repeat;filter:drop-shadow(0 0 18px rgba(249,115,22,.92))');
+  beat2.appendChild(eqRing);
+
+  // 滾動累加膠囊：自動安全夾緊於視窗內，絕不被右邊界切掉！
+  var rollX = clamp(nearRight ? (monX - (mob ? 82 : 52)) : monX, 152, vw - 152);
+  var rollY = clamp(footY + Math.round(ringH * 0.42) + 18, 80, vh - 80);
+  var rollWrap = mk('position:fixed;left:' + rollX + 'px;top:' + rollY + 'px;transform:translate(-50%,-50%);opacity:0;display:inline-flex;flex-direction:column;align-items:center');
+  var rollPill = mk('padding:5px 16px;border-radius:9999px;background:rgba(14,8,16,.94);border:2px solid #f59e0b;box-shadow:0 6px 20px rgba(0,0,0,.8),0 0 20px rgba(249,115,22,.88);font-weight:900;font-size:clamp(18px,4.8vw,30px);color:#ffffff;letter-spacing:.05em;white-space:nowrap;text-shadow:0 2px 0 #450a0a', hits > 0 ? '連踏蓄力 +0' : '⚔️ 戰盾蓄力');
+  rollWrap.appendChild(rollPill);
+  beat2Top.appendChild(rollWrap);
+
+  play(eqRing, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.45)' }, { opacity: .95, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 180, fill: 'forwards' });
+  play(rollWrap, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.75)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 160, fill: 'forwards' });
+
+  if (hits > 0) {
+   var totalBeat2 = Math.round(T.beat2Min + (T.beat2Max - T.beat2Min) * (hits / 10));
+   var stepMs = Math.max(82, Math.floor((totalBeat2 - 220) / hits));
+   for (var step = 1; step <= hits; step++) {
+    var curBonus = step * 10;
+    var isPerfStep = (step === 10);
+    rollPill.textContent = isPerfStep ? '🔥 完美十連踏 +100' : ('連踏蓄力 +' + curBonus);
+    if (isPerfStep) {
+     rollPill.style.borderColor = '#ffffff';
+     rollPill.style.background = 'linear-gradient(90deg,rgba(124,45,18,.96),rgba(180,83,9,.96),rgba(124,45,18,.96))';
+     rollPill.style.boxShadow = '0 0 28px rgba(254,249,195,1),0 0 46px rgba(250,204,21,.95)';
+     eqRing.style.filter = 'brightness(1.88) saturate(1.25) drop-shadow(0 0 24px #ffffff) drop-shadow(0 0 44px #fde047)';
+     sfx('charge');
+    } else if (step === 1 || step % 2 === 1 || hits <= 5) {
+     sfx('hit1');
+    }
+    var pulseScale = 1 + (step / 10) * 0.28;
+    play(eqRing, [
+     { transform: 'translate(-50%,-50%) scale(' + (pulseScale * 0.9).toFixed(2) + ')' },
+     { transform: 'translate(-50%,-50%) scale(' + (pulseScale * 1.16).toFixed(2) + ')', offset: 0.45 },
+     { transform: 'translate(-50%,-50%) scale(' + pulseScale.toFixed(2) + ')' }
+    ], { duration: Math.max(120, stepMs), fill: 'forwards', easing: 'ease-out' });
+    play(rollPill, [{ transform: 'scale(1.22)' }, { transform: 'scale(1)' }], { duration: Math.max(110, stepMs), easing: 'ease-out' });
+    if (step % 2 === 0 || isPerfStep) {
+     var ripple = mk('position:fixed;left:' + ringX + 'px;top:' + footY + 'px;width:' + ringW + 'px;height:' + ringH + 'px;transform:translate(-50%,-50%) scale(.75);border-radius:50%;opacity:.92;border:' + (isPerfStep ? '4px solid #ffffff' : '3px solid #fb923c') + ';box-shadow:0 0 18px ' + (isPerfStep ? '#fef08a' : '#ef4444'));
+     beat2.appendChild(ripple);
+     play(ripple, [{ opacity: .92, transform: 'translate(-50%,-50%) scale(.75)' }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1.52)' }], { duration: 320 }).then((function (r) { return function () { r.remove(); }; })(ripple));
+    }
+    await wait(stepMs);
+   }
+   await wait(perfect ? 260 : 140);
+  } else {
+   await wait(480);
+  }
+  await Promise.all([
+   play(beat2, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' }),
+   play(beat2Top, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' })
+  ]);
+  beat2.remove(); beat2Top.remove(); // 嚴格退場：第 ② 拍清空
+
+  /* =====================================================================
+   * 第 ③ 拍｜戰爭巨盾三段重砸・大地龜裂（高空蓄勢 → 垂直光柱猛砸 → 命中頓幀＋暴擊跳字）
+   * ===================================================================== */
+  var beat3Under = mk('position:absolute;inset:0;z-index:3;pointer-events:none');
+  var beat3Over = mk('position:absolute;inset:0;z-index:8;pointer-events:none');
+  L.appendChild(beat3Under); L.appendChild(beat3Over);
+
+  var shieldW = mob ? (S.shieldWMobile || 186) : (S.shieldW || 250);
+  var cracksW = mob ? (S.cracksWMobile || 290) : (S.cracksW || 420);
+  var cracksH = Math.round(cracksW * 9 / 16);
+  var burstW = Math.min(S.burstW, Math.round(vw * 0.76));
+
+  // 戰盾與地裂緊貼原位魔物，僅在魔物貼死視窗右緣時微幅內縮保留完整盾面與火山口！
+  var shieldX = clamp(monX, Math.round(shieldW * 0.56), vw - Math.round(shieldW * 0.56));
+  var cracksX = clamp(monX, Math.round(cracksW * 0.46), vw - Math.round(cracksW * 0.46));
+  var landY = Math.max(Math.round(shieldW * 0.62), monY + Math.round(monR.h * 0.16));
+  // 高空蓄勢點確保 100% 盾頂與聖火都在視窗可見範圍內，再垂直砸向腳下！
+  var poiseY = Math.max(Math.round(shieldW * 0.62), landY - Math.max(64, Math.round(monR.h * 0.55)));
+  var poiseOffset = poiseY - landY - 34;
+
+  // 3a. 【高空現身蓄勢懸停（360ms）】：聖金戰盾霸氣現身＋金光背輪綻放上提蓄力！
+  var shieldHalo = mk('position:fixed;left:' + shieldX + 'px;top:' + poiseY + 'px;width:' + Math.round(shieldW * 1.45) + 'px;height:' + Math.round(shieldW * 1.45) + 'px;transform:translate(-50%,-50%) scale(.4);opacity:0;background:url("' + ART.glow + '") center/contain no-repeat');
+  var shieldEl = mk('position:fixed;left:' + shieldX + 'px;top:' + landY + 'px;width:' + shieldW + 'px;height:' + shieldW + 'px;transform:translate(-50%,-50%) translateY(' + poiseOffset + 'px) scale(.55);opacity:0;background:url("' + ART.shield + '") center/contain no-repeat;filter:drop-shadow(0 0 24px rgba(251,146,60,1)) drop-shadow(0 0 46px rgba(220,38,38,.85))');
+  beat3Over.appendChild(shieldHalo); beat3Over.appendChild(shieldEl);
+  sfx('charge');
+
+  play(shieldHalo, [
+   { opacity: 0, transform: 'translate(-50%,-50%) scale(.35)' },
+   { opacity: .95, transform: 'translate(-50%,-58%) scale(1.18)' }
+  ], { duration: T.beat3Poise, fill: 'forwards', easing: 'ease-out' });
+
+  await play(shieldEl, [
+   { opacity: 0, transform: 'translate(-50%,-50%) translateY(' + poiseOffset + 'px) scale(.52)', filter: 'brightness(1.4)' },
+   { opacity: 1, transform: 'translate(-50%,-50%) translateY(' + (poiseOffset - 8) + 'px) scale(1.14)', filter: 'brightness(1.3) drop-shadow(0 0 32px #fde047)', offset: 0.72 },
+   { opacity: 1, transform: 'translate(-50%,-50%) translateY(' + (poiseOffset - 12) + 'px) scale(1.18)', filter: 'brightness(1.45) drop-shadow(0 0 38px #ffffff)' }
+  ], { duration: T.beat3Poise, fill: 'forwards', easing: 'cubic-bezier(.2,.85,.3,1)' });
+  shieldHalo.remove();
+
+  // 3b. 【重力光柱垂直猛砸（190ms）】：由上往下（transform-origin: 50% 0%）貫穿光柱＋殘影猛砸！
+  var colH = Math.max(140, footY + 28);
+  var skyPillar = mk('position:fixed;left:' + shieldX + 'px;top:0;width:' + Math.round(shieldW * 0.74) + 'px;height:' + colH + 'px;margin-left:' + (-Math.round(shieldW * 0.37)) + 'px;transform-origin:50% 0%;opacity:0;background:linear-gradient(180deg,rgba(254,240,138,0) 0%,rgba(251,146,60,.65) 38%,rgba(254,249,195,.96) 82%,#ffffff 100%);filter:blur(3px)');
+  var ghostShield = mk('position:fixed;left:' + shieldX + 'px;top:' + landY + 'px;width:' + shieldW + 'px;height:' + shieldW + 'px;transform:translate(-50%,-50%) translateY(' + (poiseOffset - 10) + 'px) scale(1.16);opacity:0;background:url("' + ART.shield + '") center/contain no-repeat;filter:brightness(2) blur(2px)');
+  beat3Over.appendChild(skyPillar); beat3Over.appendChild(ghostShield);
+
+  play(skyPillar, [
+   { opacity: 0, transform: 'scaleY(.08)' },
+   { opacity: .96, transform: 'scaleY(1)', offset: 0.65 },
+   { opacity: 0, transform: 'scaleY(1.04) scaleX(.45)' }
+  ], { duration: T.beat3Drop + 220, easing: 'ease-out' }).then(function () { skyPillar.remove(); });
+
+  play(ghostShield, [
+   { opacity: .65, transform: 'translate(-50%,-50%) translateY(' + (poiseOffset - 10) + 'px) scale(1.16)' },
+   { opacity: 0, transform: 'translate(-50%,-50%) translateY(0px) scale(1.04)' }
+  ], { duration: T.beat3Drop + 70 }).then(function () { ghostShield.remove(); });
+
+  await play(shieldEl, [
+   { transform: 'translate(-50%,-50%) translateY(' + (poiseOffset - 12) + 'px) scale(1.18)' },
+   { transform: 'translate(-50%,-50%) translateY(18px) scale(1.12,.88)', offset: 0.88 },
+   { transform: 'translate(-50%,-50%) translateY(12px) scale(1.05,.96)' }
+  ], { duration: T.beat3Drop, fill: 'forwards', easing: 'cubic-bezier(.62,0,.96,.55)' });
+
+  // 3c. 【命中瞬間：slash+hit1 重擊音效 ＋ 白閃衝擊幀 ＋ 130ms 定格頓幀（Hit-Stop）＋ 魔物壓扁回彈】
+  sfx('slash');
+  setTimeout(function () { sfx('hit1'); }, 55);
+
+  var impactFlash = mk('position:fixed;inset:0;z-index:12;opacity:0;background:radial-gradient(circle at ' + Math.round(monX) + 'px ' + Math.round(monY) + 'px,rgba(255,255,255,.95),rgba(254,240,138,.48) 34%,rgba(220,38,38,.18) 65%,rgba(0,0,0,0) 88%)');
+  beat3Over.appendChild(impactFlash);
+  play(impactFlash, [{ opacity: 0 }, { opacity: .94, offset: 0.16 }, { opacity: 0 }], { duration: 260 }).then(function () { impactFlash.remove(); });
+
+  // 熔岩大地龜裂瞬間在魔物腳下炸開！
+  var cracksY = clamp(footY + 10, 80, vh - 60);
+  var cracksEl = mk('position:fixed;left:' + cracksX + 'px;top:' + cracksY + 'px;width:' + cracksW + 'px;height:' + cracksH + 'px;transform:translate(-50%,-50%) scale(.32);opacity:0;background:url("' + ART.cracks + '") center/contain no-repeat;filter:brightness(1.25) drop-shadow(0 0 24px rgba(249,115,22,.95))');
+  beat3Under.appendChild(cracksEl);
+  play(cracksEl, [
+   { opacity: 0, transform: 'translate(-50%,-50%) scale(.30)' },
+   { opacity: 1, transform: 'translate(-50%,-50%) scale(1.08)', offset: 0.30 },
+   { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }
+  ], { duration: 260, fill: 'forwards', easing: 'cubic-bezier(.16,.92,.28,1.08)' });
+
+  // 火焰炸地＋雙層橫掃氣浪＋14 顆熔岩火球碎石飛濺
+  var boomEl = mk('position:fixed;left:' + shieldX + 'px;top:' + footY + 'px;width:' + burstW + 'px;height:' + burstW + 'px;transform:translate(-50%,-50%) scale(.35);opacity:0;background:url("' + ART.burst + '") center/contain no-repeat');
+  var shockEl = mk('position:fixed;left:' + cracksX + 'px;top:' + cracksY + 'px;width:' + Math.round(cracksW * 0.96) + 'px;height:' + Math.round(cracksH * 0.76) + 'px;border-radius:50%;transform:translate(-50%,-50%) scale(.32);opacity:0;border:5px solid #ffffff;box-shadow:0 0 28px rgba(249,115,22,1),inset 0 0 20px rgba(254,240,138,.9)');
+  beat3Over.appendChild(boomEl); beat3Under.appendChild(shockEl);
+  play(boomEl, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.35)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.16)', offset: 0.32 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1.45)' }], { duration: 640, fill: 'forwards' });
+  play(shockEl, [{ opacity: 1, transform: 'translate(-50%,-50%) scale(.32)' }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1.62)' }], { duration: 520, easing: 'ease-out', fill: 'forwards' });
+  spawnMagmaSparks(beat3Over, shieldX, footY, vw);
+
+  // 魔物原位替身：先定格死死壓扁 130ms（Hit-Stop），再劇烈回彈！
+  if (monClone) {
+   play(monClone.node, [
+    { transform: 'translate(-50%,-50%) translateY(18px) scale(1.22,.68)', filter: 'brightness(2.3) drop-shadow(0 0 28px #ef4444)' },
+    { transform: 'translate(-50%,-50%) translateY(18px) scale(1.22,.68)', filter: 'brightness(1.9) drop-shadow(0 0 24px #f97316)', offset: 0.24 },
+    { transform: 'translate(-50%,-50%) translateY(-6px) scale(.92,1.08)', filter: 'brightness(1.25)', offset: 0.58 },
+    { transform: 'translate(-50%,-50%) translateY(4px) scale(1.05,.95)', filter: 'brightness(1.08)', offset: 0.80 },
+    { transform: 'translate(-50%,-50%) scale(1,1)', filter: 'brightness(1)' }
+   ], { duration: 560, easing: 'ease-out', fill: 'forwards' });
+  }
+
+  // 瞬間暴擊總傷大字從魔物旁炸出！（若魔物在右上角則自動往左下側彈出，100% 完整不切邊！）
+  var popX = nearRight ? clamp(monX - Math.round(monR.w * 0.95) - 36, 95, vw - 95) : clamp(monX + Math.round(monR.w * 0.85), 95, vw - 95);
+  var popY = clamp(monY + 14, 62, vh - 120);
+  var hitDmgPop = mk('position:fixed;left:' + popX + 'px;top:' + popY + 'px;transform:translate(-50%,-50%) scale(.3);z-index:11;opacity:0;padding:4px 14px;border-radius:16px;background:rgba(15,6,10,.86);border:2px solid #fde047;box-shadow:0 8px 24px rgba(0,0,0,.85),0 0 24px rgba(239,68,68,.95);white-space:nowrap;font-weight:900;font-size:clamp(26px,7vw,46px);color:#ffffff;text-shadow:0 3px 0 #450a0a,0 0 18px rgba(239,68,68,1)', '💥 −' + total);
+  beat3Over.appendChild(hitDmgPop);
+  play(hitDmgPop, [
+   { opacity: 0, transform: 'translate(-50%,-50%) scale(.28)' },
+   { opacity: 1, transform: 'translate(-50%,-62%) scale(1.18)', offset: 0.24 },
+   { opacity: 1, transform: 'translate(-50%,-56%) scale(1)', offset: 0.78 },
+   { opacity: 0, transform: 'translate(-50%,-72%) scale(.92)' }
+  ], { duration: T.beat3HitStop + T.beat3Hold, fill: 'forwards', easing: 'cubic-bezier(.18,.9,.28,1.1)' });
+
+  // Hit-Stop 定格 130ms 後，聖金戰盾微幅震動霸氣漸隱（露出底下被壓制與燃燒裂地！）
+  await wait(T.beat3HitStop);
+  play(shieldEl, [
+   { opacity: 1, transform: 'translate(-50%,-50%) translateY(4px) scale(1.06,.96)', filter: 'brightness(1.35) drop-shadow(0 0 32px #fde047)' },
+   { opacity: .92, transform: 'translate(-50%,-50%) translateY(-4px) scale(1.02)', offset: 0.45 },
+   { opacity: 0, transform: 'translate(-50%,-50%) translateY(-14px) scale(1.12)' }
+  ], { duration: Math.round(T.beat3Hold * 0.72), fill: 'forwards', easing: 'ease-out' });
+
+  // 3d. 大地龜裂二次岩漿脈動（餘韻厚重感！）
+  await wait(Math.round(T.beat3Hold * 0.42));
+  var lavaPulse = mk('position:fixed;left:' + cracksX + 'px;top:' + cracksY + 'px;width:' + Math.round(cracksW * 0.88) + 'px;height:' + Math.round(cracksH * 0.68) + 'px;transform:translate(-50%,-50%) scale(.6);opacity:0;background:url("' + ART.fireRing + '") center/100% 100% no-repeat;filter:brightness(1.5) drop-shadow(0 0 20px #f97316)');
+  beat3Under.appendChild(lavaPulse);
+  play(lavaPulse, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.55)' }, { opacity: .9, transform: 'translate(-50%,-50%) scale(1.08)', offset: 0.4 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1.32)' }], { duration: 480 });
+  play(cracksEl, [{ filter: 'brightness(1.25) drop-shadow(0 0 24px rgba(249,115,22,.95))' }, { filter: 'brightness(1.7) drop-shadow(0 0 34px rgba(254,240,138,1))', offset: 0.45 }, { filter: 'brightness(1.15) drop-shadow(0 0 18px rgba(220,38,38,.8))' }], { duration: 460 });
+
+  await wait(Math.round(T.beat3Hold * 0.58));
+  await Promise.all([
+   play(beat3Over, [{ opacity: 1 }, { opacity: 0 }], { duration: T.beat3Out, fill: 'forwards' }),
+   play(beat3Under, [{ opacity: 1 }, { opacity: 0 }], { duration: T.beat3Out, fill: 'forwards' })
+  ]);
+  beat3Over.remove(); beat3Under.remove(); // 嚴格退場：第 ③ 拍清空
+
+  /* =====================================================================
+   * 第 ④ 拍｜暈眩確立（原位魔物頭頂立體雙環＋高對比標籤＋昏迷搖晃，約 820ms）
+   * ===================================================================== */
+  var beat4 = mk('position:absolute;inset:0;z-index:9;pointer-events:none');
+  L.appendChild(beat4);
+
+  var stunW = clamp(Math.round(monR.w * 1.65), 124, S.stunW);
+  var stunH = Math.round(stunW * 0.42);
+  var haloX = clamp(monX, Math.round(stunW / 2 + 8), vw - Math.round(stunW / 2 + 8));
+  var haloY = clamp(monTop + 14, 52, vh - 80);
+
+  var haloSvg =
+   '<svg viewBox="0 0 220 92" width="' + stunW + '" height="' + stunH + '" style="overflow:visible;filter:drop-shadow(0 0 10px rgba(250,204,21,.95))">' +
+    '<defs><linearGradient id="advStunG1" x1="0%" y1="0%" x2="100%" y2="0%">' +
+     '<stop offset="0%" stop-color="#f59e0b" stop-opacity=".2"/>' +
+     '<stop offset="50%" stop-color="#fef9c3" stop-opacity="1"/>' +
+     '<stop offset="100%" stop-color="#f59e0b" stop-opacity=".2"/>' +
+    '</linearGradient></defs>' +
+    '<ellipse cx="110" cy="48" rx="96" ry="26" fill="none" stroke="url(#advStunG1)" stroke-width="5"/>' +
+    '<ellipse cx="110" cy="42" rx="74" ry="18" fill="none" stroke="#fde047" stroke-width="2.5" stroke-opacity=".85"/>' +
+    '<polygon points="18,46 22,36 26,46 36,50 26,54 22,64 18,54 8,50" fill="#fffbeb"/>' +
+    '<polygon points="196,42 199,34 202,42 210,45 202,48 199,56 196,48 188,45" fill="#fde047"/>' +
+    '<circle cx="110" cy="22" r="5" fill="#ffffff"/>' +
+   '</svg>';
+  var haloWrap = mk('position:fixed;left:' + haloX + 'px;top:' + haloY + 'px;transform:translate(-50%,-50%) scale(.5);opacity:0', haloSvg);
+  // 若魔物貼頂（monTop < 48），將「💫 暈眩 1 回合」置於魔物下緣或左側，絕不衝出頂部或蓋臉！
+  var pillAbove = (monTop >= 54);
+  var labTop = pillAbove ? Math.max(36, haloY - Math.round(stunH / 2) - 6) : Math.min(vh - 60, monBot + 26);
+  var labX = clamp(monX, 92, vw - 92);
+  var stunPill = mk('position:fixed;left:' + labX + 'px;top:' + labTop + 'px;transform:translate(-50%,' + (pillAbove ? '-100%' : '0') + ') scale(.7);opacity:0;white-space:nowrap;font-weight:900;font-size:clamp(13px,3.2vw,19px);color:#ffffff;background:rgba(16,10,20,.95);border:2px solid #fde047;border-radius:9999px;padding:4px 15px;box-shadow:0 4px 18px rgba(0,0,0,.88),0 0 16px rgba(250,204,21,.9);text-shadow:0 1px 3px rgba(0,0,0,.95)', '💫 暈眩 1 回合');
+  beat4.appendChild(haloWrap); beat4.appendChild(stunPill);
+
+  var pillEndTf = 'translate(-50%,' + (pillAbove ? '-100%' : '0') + ') scale(1)';
+  play(haloWrap, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.5)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 240, fill: 'forwards', easing: 'ease-out' });
+  if (!reduced()) {
+   play(haloWrap, [
+    { transform: 'translate(-50%,-50%) rotate(-5deg)' },
+    { transform: 'translate(-50%,-50%) rotate(5deg)' },
+    { transform: 'translate(-50%,-50%) rotate(-5deg)' }
+   ], { duration: 640, delay: 180, iterations: 2, easing: 'ease-in-out' });
+  }
+  play(stunPill, [{ opacity: 0, transform: 'translate(-50%,' + (pillAbove ? '-100%' : '0') + ') scale(.65)' }, { opacity: 1, transform: pillEndTf }], { duration: 260, fill: 'forwards', easing: 'cubic-bezier(.2,.9,.3,1.15)' });
+
+  if (monClone && !reduced()) {
+   play(monClone.node, [
+    { transform: 'translate(-50%,-50%) rotate(0deg)' },
+    { transform: 'translate(-50%,-50%) rotate(-4.5deg)' },
+    { transform: 'translate(-50%,-50%) rotate(4.5deg)' },
+    { transform: 'translate(-50%,-50%) rotate(-3deg)' },
+    { transform: 'translate(-50%,-50%) rotate(2deg)' },
+    { transform: 'translate(-50%,-50%) rotate(0deg)' }
+   ], { duration: T.beat4, easing: 'ease-in-out' });
+  }
+
+  await wait(T.beat4);
+  await play(beat4, [{ opacity: 1 }, { opacity: 0 }], { duration: T.beat4Out, fill: 'forwards' });
+  beat4.remove(); // 嚴格退場：第 ④ 拍清空
+
+  /* =====================================================================
+   * 第 ⑤ 拍｜乾淨結算大字（動態避開原位魔物區＋深黑曜石底白字高對比）
+   * ===================================================================== */
+  var beat5 = mk('position:absolute;inset:0;z-index:10;pointer-events:none');
+  L.appendChild(beat5);
+
+  var safeTop = monClone ? Math.max(monBot + (mob ? 92 : 108), Math.round(vh * 0.54)) : Math.round(vh * 0.48);
+  safeTop = clamp(safeTop, Math.round(vh * 0.42), vh - (mob ? 128 : 148));
+
+  var icSz = mob ? 48 : 62;
+  var rw = mk('position:fixed;left:50%;top:' + safeTop + 'px;transform:translate(-50%,-50%) scale(.75);width:min(94vw,640px);padding:16px 18px;box-sizing:border-box;text-align:center;opacity:0;border-radius:24px;background:radial-gradient(ellipse at center,rgba(15,10,20,.95) 0%,rgba(36,10,12,.91) 72%,rgba(15,10,20,.86) 100%);border:2px solid rgba(251,191,36,.85);box-shadow:0 12px 36px rgba(0,0,0,.92),0 0 28px rgba(220,38,38,.55),inset 0 0 18px rgba(245,158,11,.18)');
+  var pillCss = 'display:inline-flex;align-items:center;gap:4px;padding:4px 12px;border-radius:9999px;font-size:clamp(12px,3vw,15px);font-weight:900;background:rgba(10,8,14,.95);border:1.5px solid rgba(251,146,60,.85);color:#fde68a;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.7)';
+  var valCss = 'color:#ffffff;font-weight:900';
+
+  rw.innerHTML =
+   '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;max-width:100%">' +
+    '<span style="display:inline-block;width:' + icSz + 'px;height:' + icSz + 'px;border-radius:50%;overflow:hidden;border:2.5px solid #fde047;box-shadow:0 0 18px rgba(245,158,11,.95);flex-shrink:0;background:#1c0a00"><img src="' + iconUrl() + '" style="width:100%;height:100%;object-fit:cover;transform:scale(1.1);display:block"></span>' +
+    '<span style="font-weight:900;font-size:clamp(26px,7.5vw,58px);line-height:1.12;color:#ffffff;text-shadow:0 3px 0 #2a0606,0 0 16px rgba(0,0,0,.95),0 0 22px rgba(239,68,68,.9)">⚔️ 戰爭踐踏 <span style="color:#fef08a;text-shadow:0 3px 0 #450a0a,0 0 20px rgba(239,68,68,1)">−' + total + '</span></span></div>' +
+   '<div style="margin-top:12px;display:flex;flex-wrap:wrap;justify-content:center;gap:7px">' +
+    '<span style="' + pillCss + '">連踏 <b style="' + valCss + '">' + hits + '/10</b></span>' +
+    '<span style="' + pillCss + '">鎖定卡 <b style="' + valCss + '">' + lock + '</b></span>' +
+    '<span style="' + pillCss + '">連擊 <b style="' + valCss + '">+' + bonus + '</b></span>' +
+    '<span style="' + pillCss + ';border-color:#fde047;color:#ffffff">💫 震暈 1 回合</span>' +
+   '</div>' +
+   ((!local || perfect) ? '<div style="margin-top:9px;font-size:clamp(12px,3vw,14px);font-weight:800;color:#ffffff;text-shadow:0 1px 6px rgba(0,0,0,.95)">' +
+    (local ? '' : '【' + esc(caster || '隊友') + '】施放') +
+    (!local && perfect ? ' · ' : '') +
+    (perfect ? '🔥 完美十連踏！' : '') + '</div>' : '');
+
+  beat5.appendChild(rw);
+  await play(rw, [
+   { opacity: 0, transform: 'translate(-50%,-50%) scale(.72)' },
+   { opacity: 1, transform: 'translate(-50%,-50%) scale(1.04)', offset: 0.6 },
+   { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }
+  ], { duration: 360, fill: 'forwards', easing: 'cubic-bezier(.2,.9,.3,1.1)' });
+
+  await wait(T.beat5Hold);
+  await play(L, [{ opacity: 1 }, { opacity: 0 }], { duration: T.beat5Out, fill: 'forwards' });
+ } catch (e) {
+  console.warn('戰爭踐踏演出錯誤', e);
+ } finally {
+  restoreOrigMonster();
+  L.remove();
+ }
+ if (local && A() && A().toast) {
+  A().toast('⚔️ 戰爭踐踏 −' + total + '！鎖定卡 ' + lock + ' ＋ 連擊 ' + bonus + '（答對 ' + hits + '/10 題）・💫 震暈怪物 1 回合', 1);
+ }
+}
+
+/* ---------- 守護之盾發動演出（金輝聖盾綻放＋深底白字高對比） ---------- */
+function castFx() {
+ var L = getLayer();
+ var st = mk('position:absolute;inset:0;z-index:15;pointer-events:none');
+ L.appendChild(st);
+ sfx('charge');
+ var vw = window.innerWidth || 390;
+ var sz = Math.min(310, Math.round(vw * 0.76));
+ var bg = mk('position:absolute;left:50%;top:44%;width:' + Math.round(sz * 1.25) + 'px;height:' + Math.round(sz * 1.25) + 'px;transform:translate(-50%,-50%);opacity:0;background:url("' + ART.glow + '") center/contain no-repeat');
+ var fl = mk('position:absolute;left:50%;top:44%;width:' + Math.round(sz * 1.05) + 'px;height:' + Math.round(sz * 1.05) + 'px;transform:translate(-50%,-50%);opacity:0;background:url("' + ART.flash + '") center/contain no-repeat');
+ var r1 = mk('position:absolute;left:50%;top:44%;width:' + sz + 'px;height:' + sz + 'px;margin:' + (-sz / 2) + 'px 0 0 ' + (-sz / 2) + 'px;border-radius:50%;opacity:0;border:4px solid #fde047;box-shadow:0 0 30px rgba(250,204,21,.95),inset 0 0 22px rgba(250,204,21,.75);background:radial-gradient(circle,rgba(254,249,195,.35),rgba(251,146,60,.12) 55%,rgba(251,146,60,0) 75%)');
+ var tx = mk('position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);max-width:92vw;padding:10px 22px;border-radius:20px;background:rgba(15,10,20,.88);border:2px solid #fde047;box-shadow:0 8px 26px rgba(0,0,0,.85),0 0 20px rgba(250,204,21,.75);text-align:center;opacity:0;font-weight:900;font-size:clamp(20px,5.2vw,34px);line-height:1.25;color:#ffffff;text-shadow:0 2px 0 #450a0a',
+  '🛡️ 守護之盾<br><span style="font-size:clamp(13px,3.4vw,19px);color:#fde68a;letter-spacing:.12em">✦ 傷害免疫 2 回合 ✦</span>');
+ [bg, fl, r1, tx].forEach(function (n) { st.appendChild(n); });
+ play(bg, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.4)' }, { opacity: .88, transform: 'translate(-50%,-50%) scale(1.08)', offset: 0.35 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1.3)' }], { duration: 1000 });
+ play(fl, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.5)' }, { opacity: .95, transform: 'translate(-50%,-50%) scale(1.12)', offset: 0.25 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1.35)' }], { duration: 680 });
+ play(r1, [{ opacity: 0, transform: 'scale(.35)' }, { opacity: 1, transform: 'scale(1.04)', offset: 0.35 }, { opacity: 0, transform: 'scale(1.26)' }], { duration: 920 });
+ play(tx, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.68)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.26 }, { opacity: 1, offset: 0.72 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1.04)' }], { duration: 1120 }).then(function () { st.remove(); });
+}
+
+window.ADV_KNIGHT_UI = { runCombo: runCombo, show: show, castFx: castFx, comboReduce: comboReduce, CONFIG: STOMP_CONFIG };
+})();
+</script>
+
 <script id="adv-triple-anim">
 /* ===== [v4.9.6.1.2] 三重矢演出引擎（五段式破甲連珠・漸強高潮＋全參數可自訂）=====
  * 演出流程：
@@ -3085,7 +4297,7 @@
     <div class="w-full px-4 py-8">
         <!-- [修改] 加上 id="main-title-area" 以便聊天室開啟時將其隱藏 -->
         <div id="main-title-area" class="text-center mb-6 relative transition-all duration-300">
-            <h1 class="text-3xl md:text-5xl font-black text-amber-800 mb-2 drop-shadow-sm tracking-wide">🏺 神殿試煉 v4.9.6.1.2 - 冒險模式</h1>
+            <h1 class="text-3xl md:text-5xl font-black text-amber-800 mb-2 drop-shadow-sm tracking-wide">🏺 神殿試煉 v4.9.6.1.6 - 冒險模式</h1>
             <!-- 公告跑馬燈開始 -->
             <div class="marquee-container mt-1">
                 <div id="lobby-marquee-content" class="marquee-content">連線版 - 古埃及數學試煉 (資料讀取中...)</div>
@@ -5617,7 +6829,7 @@
 
                         <!-- [新增] 電腦版背包專屬錨點 -->
                         <div id="desktop-inventory-anchor" class="hidden lg:block w-full">
-                            <div id="student-inventory" class="hidden flex items-center justify-between bg-amber-100/50 p-2 rounded-lg border border-amber-200 lg:mx-2"><div class="flex items-center gap-2 mr-4 flex-shrink-0"><span class="text-1xl font-black text-amber-900 flex items-center shadow-sm bg-amber-200 px-2 rounded-lg">🎒 背包</span><div id="abyss-bonus-badge" class="hidden flex-col items-center justify-center bg-red-100/90 text-red-900 rounded-lg shadow-[0_0_12px_rgba(239,68,68,0.8)] font-black border border-red-400 animate-pulse w-10 h-10 shrink-0 relative" title="深淵之印：本局固化攻擊力加成"><img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E6%94%BB%E6%93%8A%E5%8A%9B%E5%9B%BA%E5%8C%96.png" class="w-5 h-5 object-contain filter drop-shadow-sm mb-3"><span id="abyss-bonus-value" class="absolute bottom-0 w-full text-center bg-red-900/80 text-white text-[0.6rem] rounded-b-[7px] leading-none py-0.5 tracking-tighter">+0</span></div><div id="flame-bonus-badge" class="hidden flex-col items-center justify-center bg-orange-100/90 text-orange-900 rounded-lg shadow-[0_0_12px_rgba(249,115,22,0.8)] font-black border border-orange-400 animate-pulse w-10 h-10 shrink-0 relative" title="爆炎刻印持續加成"><span id="flame-bonus-rounds" class="absolute -top-1.5 -right-1.5 bg-orange-800 text-orange-100 text-[0.55rem] w-4 h-4 flex items-center justify-center rounded-full shadow-sm leading-none border border-orange-200 z-10">3</span><img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E7%81%AB%E5%8A%9B%E6%8F%90%E5%8D%87.png" class="w-5 h-5 object-contain filter drop-shadow-sm mb-3"><span id="flame-bonus-value" class="absolute bottom-0 w-full text-center bg-orange-800/90 text-white text-[0.6rem] rounded-b-[7px] leading-none py-0.5 tracking-tighter">+0</span></div><div id="nile-bonus-badge" class="hidden flex-col items-center justify-center bg-blue-100/90 text-blue-900 rounded-lg shadow-[0_0_12px_rgba(59,130,246,0.8)] font-black border border-blue-400 animate-pulse w-10 h-10 shrink-0 relative" title="尼羅河恩賜：可用2或3顆骰子解題"><span id="nile-bonus-rounds" class="absolute -top-1.5 -right-1.5 bg-blue-800 text-blue-100 text-[0.55rem] w-4 h-4 flex items-center justify-center rounded-full shadow-sm leading-none border border-blue-200 z-10">2</span><span class="text-xl drop-shadow-sm leading-none mb-3">🌊</span><span class="absolute bottom-0 w-full text-center bg-blue-800/90 text-white text-[0.5rem] rounded-b-[7px] leading-none py-[3px] tracking-widest">恩賜</span></div><div id="musou-bonus-badge" class="hidden flex-col items-center justify-center bg-yellow-100/90 text-yellow-900 rounded-lg shadow-[0_0_12px_rgba(250,204,21,0.8)] font-black border border-yellow-400 animate-pulse w-10 h-10 shrink-0 relative" title="無雙狀態：可解圖騰發亮指示"><span id="musou-bonus-rounds" class="absolute -top-1.5 -right-1.5 bg-yellow-800 text-yellow-100 text-[0.55rem] w-4 h-4 flex items-center justify-center rounded-full shadow-sm leading-none border border-yellow-200 z-10">2</span><img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E7%84%A1%E9%9B%99%E7%8B%80%E6%85%8B.png" class="w-6 h-6 object-contain filter drop-shadow-sm mb-3 scale-[1.3]"><span class="absolute bottom-0 w-full text-center bg-yellow-800/90 text-white text-[0.5rem] rounded-b-[7px] leading-none py-[3px] tracking-widest">無雙</span></div></div><div id="inventory-list" class="flex gap-3 flex-1 justify-end"></div></div>
+                            <div id="student-inventory" class="hidden flex items-center justify-between bg-amber-100/50 p-2 rounded-lg border border-amber-200 lg:mx-2"><div class="flex items-center gap-2 mr-4 flex-shrink-0"><span class="text-1xl font-black text-amber-900 flex items-center shadow-sm bg-amber-200 px-2 rounded-lg">🎒 背包</span><div id="abyss-bonus-badge" class="hidden flex-col items-center justify-center bg-red-100/90 text-red-900 rounded-lg shadow-[0_0_12px_rgba(239,68,68,0.8)] font-black border border-red-400 animate-pulse w-10 h-10 shrink-0 relative" title="深淵之印：本局固化攻擊力加成"><img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E6%94%BB%E6%93%8A%E5%8A%9B%E5%9B%BA%E5%8C%96.png" class="w-5 h-5 object-contain filter drop-shadow-sm mb-3"><span id="abyss-bonus-value" class="absolute bottom-0 w-full text-center bg-red-900/80 text-white text-[0.6rem] rounded-b-[7px] leading-none py-0.5 tracking-tighter">+0</span></div><div id="flame-bonus-badge" class="hidden flex-col items-center justify-center bg-orange-100/90 text-orange-900 rounded-lg shadow-[0_0_12px_rgba(249,115,22,0.8)] font-black border border-orange-400 animate-pulse w-10 h-10 shrink-0 relative" title="爆炎刻印持續加成"><span id="flame-bonus-rounds" class="absolute -top-1.5 -right-1.5 bg-orange-800 text-orange-100 text-[0.55rem] w-4 h-4 flex items-center justify-center rounded-full shadow-sm leading-none border border-orange-200 z-10">3</span><img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E7%81%AB%E5%8A%9B%E6%8F%90%E5%8D%87.png" class="w-5 h-5 object-contain filter drop-shadow-sm mb-3"><span id="flame-bonus-value" class="absolute bottom-0 w-full text-center bg-orange-800/90 text-white text-[0.6rem] rounded-b-[7px] leading-none py-0.5 tracking-tighter">+0</span></div><div id="nile-bonus-badge" class="hidden flex-col items-center justify-center bg-blue-100/90 text-blue-900 rounded-lg shadow-[0_0_12px_rgba(59,130,246,0.8)] font-black border border-blue-400 animate-pulse w-10 h-10 shrink-0 relative" title="尼羅河恩賜：可用2或3顆骰子解題"><span id="nile-bonus-rounds" class="absolute -top-1.5 -right-1.5 bg-blue-800 text-blue-100 text-[0.55rem] w-4 h-4 flex items-center justify-center rounded-full shadow-sm leading-none border border-blue-200 z-10">2</span><span class="text-xl drop-shadow-sm leading-none mb-3">🌊</span><span class="absolute bottom-0 w-full text-center bg-blue-800/90 text-white text-[0.5rem] rounded-b-[7px] leading-none py-[3px] tracking-widest">恩賜</span></div><div id="musou-bonus-badge" class="hidden flex-col items-center justify-center bg-yellow-100/90 text-yellow-900 rounded-lg shadow-[0_0_12px_rgba(250,204,21,0.8)] font-black border border-yellow-400 animate-pulse w-10 h-10 shrink-0 relative" data-musou-title title="無雙狀態：可解圖騰發亮指示"><span id="musou-bonus-rounds" class="absolute -top-1.5 -right-1.5 bg-yellow-800 text-yellow-100 text-[0.55rem] w-4 h-4 flex items-center justify-center rounded-full shadow-sm leading-none border border-yellow-200 z-10">2</span><img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E7%84%A1%E9%9B%99%E7%8B%80%E6%85%8B.png" class="w-6 h-6 object-contain filter drop-shadow-sm mb-3 scale-[1.3]"><span class="absolute bottom-0 w-full text-center bg-yellow-800/90 text-white text-[0.5rem] rounded-b-[7px] leading-none py-[3px] tracking-widest" data-musou-label>無雙</span></div></div><div id="inventory-list" class="flex gap-3 flex-1 justify-end"></div></div>
                         </div>
 
                         <div id="mobile-float-panel" class="state-expanded bg-white rounded-xl p-4 shadow border-2 border-amber-300 relative">
@@ -5654,9 +6866,9 @@
         </div>
 
         <!-- 🔥 無雙狀態 (移植電腦版結構並縮小) -->
-        <div id="mobile-musou-badge" class="hidden info-badge w-10 h-10 bg-yellow-100/90 border-yellow-400 text-yellow-900 shadow-sm relative" onclick="app.toast('🔥 無雙狀態：可解圖騰發亮指示，減傷 50%', 1)">
+        <div id="mobile-musou-badge" class="hidden info-badge w-10 h-10 bg-yellow-100/90 border-yellow-400 text-yellow-900 shadow-sm relative" onclick="ADV.musouInfo()">
             <span id="mobile-musou-val" class="absolute -top-1.5 -right-1.5 bg-yellow-800 text-yellow-100 text-[0.55rem] w-4 h-4 flex items-center justify-center rounded-full shadow-sm leading-none border border-yellow-200 z-10">2</span>
-            <img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E7%84%A1%E9%9B%99%E7%8B%80%E6%85%8B.png" class="w-5 h-5 object-contain filter drop-shadow-sm scale-125">
+            <img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E7%84%A1%E9%9B%99%E7%8B%80%E6%85%8B.png" class="w-5 h-5 object-contain filter drop-shadow-sm scale-125"><span data-musou-label class="absolute -bottom-3 left-0 right-0 text-center text-[0.5rem] font-black text-yellow-900 leading-none">無雙</span>
         </div>
 
         <!-- ✨ 動態道具/技能狀態 (只有圖示) -->
@@ -6242,19 +7454,19 @@ function resolveSummonDamage(step, monster) {
 function calcSummonHit(p, baseDmg, resistInfo, rnd) {
     let dmg = baseDmg, musouBlocked = 0, resistBlocked = 0, isResisted = false;
     if (p.musouRounds && p.musouRounds > 0) {
-        const nd = Math.max(1, Math.floor(dmg * 0.5));
+        const nd = ADV.musouCut(p,dmg);
         musouBlocked = dmg - nd;
         dmg = nd;
     }
     const prob = resistInfo && resistInfo.prob > 0 ? resistInfo.prob : 0;
-    if (prob > 0 && rnd() * 100 < prob) {
+    if (dmg > 0 && prob > 0 && rnd() * 100 < prob) {
         const reducePct = Math.min(1.0, 0.5 + ((resistInfo.reduceBonus || 0) / 200));
         const nd = Math.max(1, Math.floor(dmg * (1 - reducePct)));
         resistBlocked = dmg - nd;
         dmg = nd;
         isResisted = true;
     }
-    return { actualDamage: dmg, musouBlocked: musouBlocked, resistBlocked: resistBlocked, isResisted: isResisted };
+    return { actualDamage:dmg,musouBlocked:musouBlocked,resistBlocked:resistBlocked,isResisted:isResisted,shieldImmune:!!(p.musouRounds>0 && p.musouShield && baseDmg>0) };
 }
 
 // 後台技能列的「觸發時機」區塊 HTML
@@ -14487,7 +15699,9 @@ const app = {
                         if (window.ADV && ADV.starfallShow) ADV.starfallShow(data.starfallVfxTrigger.res, data.starfallVfxTrigger.caster);
                     }
                 }
-                if (!app.state.tripleVfxInit) { app.state.tripleVfxInit = true; app.state.lastTripleVfxId = (data.tripleVfxTrigger && data.tripleVfxTrigger.id) || null; }
+                if (!app.state.stompVfxInit) { app.state.stompVfxInit = true; app.state.lastStompVfxId = (data.stompVfxTrigger && data.stompVfxTrigger.id) || null; }
+if (data.stompVfxTrigger && data.stompVfxTrigger.id && data.stompVfxTrigger.id !== app.state.lastStompVfxId) { app.state.lastStompVfxId = data.stompVfxTrigger.id; const __svFresh = !data.stompVfxTrigger.time || (Date.now() - data.stompVfxTrigger.time) < 10000; if (__svFresh && data.stompVfxTrigger.caster !== app.state.myName && window.ADV && ADV.stompShow) ADV.stompShow(data.stompVfxTrigger.res, data.stompVfxTrigger.caster, false); }
+if (!app.state.tripleVfxInit) { app.state.tripleVfxInit = true; app.state.lastTripleVfxId = (data.tripleVfxTrigger && data.tripleVfxTrigger.id) || null; }
                 if (data.tripleVfxTrigger && data.tripleVfxTrigger.id && data.tripleVfxTrigger.id !== app.state.lastTripleVfxId) {
                     app.state.lastTripleVfxId = data.tripleVfxTrigger.id;
                     const __tvFresh = !data.tripleVfxTrigger.time || (Date.now() - data.tripleVfxTrigger.time) < 10000;
@@ -14629,7 +15843,7 @@ const app = {
                     if (me._triggerMusouReady && me._triggerMusouReady.time > (app.state.lastMusouReady || 0)) {
                         app.state.lastMusouReady = me._triggerMusouReady.time;
                         const isMe = me._triggerMusouReady.solver === app.state.myName;
-                        const msg = isMe ? '🔥 戰意滿盈！【無雙】已準備就緒！' : `🔥 隊友 ${me._triggerMusouReady.solver} 解題助攻！【無雙】已準備就緒！`;
+                        const msg = isMe ? '🔥 戰意滿盈！【' + ADV.myMusouName() + '】已準備就緒！' : `🔥 隊友 ${me._triggerMusouReady.solver} 解題助攻！【${ADV.readyNameFor(me.name || app.state.myName)}】已準備就緒！`;
                         setTimeout(() => { app.toast(msg, 1); }, 700);
                     }
                     if (me._triggerSunderReady && me._triggerSunderReady.time > (app.state.lastSunderReady || 0)) {
@@ -14735,13 +15949,13 @@ const app = {
                         app.closeMeditation(false); // 換局不觸發冷卻
                     }
                     // 換局時重置烈焰焚身與星隕／三重矢施放模式
-                    app.state.isTripleMode = false;
+                    app.state.isTripleMode = false; app.state.isStompMode = false;
                     app.state.tripleIdx = null;
                     if (app.state.isImmolateMode) {
                         app.state.isImmolateMode = false;
                     }
                     if (app.state.isStarfallMode) {
-                        app.state.isStarfallMode = false; app.state.isTripleMode = false;
+                        app.state.isStarfallMode = false; app.state.isTripleMode = false; app.state.isStompMode = false;
                     }
                 }
                 // 🛑 [修復流量核彈] 攔截 Firebase 的舊 Timer，改用本地平滑倒數
@@ -16164,8 +17378,8 @@ let sunderGlowClass = '';
 
                         // --- [v4.9.6.0.10] 魔導師星隕瞄準模式發光提示 ---
                         let starfallGlowClass = '';
-                        if ((app.state.isStarfallMode || app.state.isTripleMode) && !card.isTaken && !card.soloLockedBy && !isSelected) {
-                            starfallGlowClass = app.state.isTripleMode ? 'ring-4 ring-lime-400 shadow-[0_0_22px_rgba(190,242,100,1)] animate-pulse z-10' : 'ring-4 ring-indigo-400 shadow-[0_0_22px_rgba(129,140,248,1)] animate-pulse z-10';
+                        if ((app.state.isStarfallMode || app.state.isTripleMode || app.state.isStompMode) && !card.isTaken && !card.soloLockedBy && !isSelected) {
+                            starfallGlowClass = app.state.isStompMode?'ring-4 ring-orange-400 shadow-[0_0_22px_rgba(251,146,60,1)] animate-pulse z-10':app.state.isTripleMode? 'ring-4 ring-lime-400 shadow-[0_0_22px_rgba(190,242,100,1)] animate-pulse z-10' : 'ring-4 ring-indigo-400 shadow-[0_0_22px_rgba(129,140,248,1)] animate-pulse z-10';
                         }
 
                         // --- [合併] 建立左下角自動堆疊容器 (堆疊順序: 破甲→治癒→玩家標記) ---
@@ -16197,6 +17411,7 @@ let sunderGlowClass = '';
       studentSelectCard:(index) => {
 if (window.ADV && ADV.onSelect(index)) return;
 if (window.ADV && ADV.onSelectTriple && ADV.onSelectTriple(index)) return;
+if (window.ADV && ADV.onSelectStomp && ADV.onSelectStomp(index)) return;
             if (app.state.role !== 'student') return;
             if (app.state.gameData.status !== 'playing') return app.toast('✋ 現在還不能選卡片喔', 1);
             
@@ -16860,7 +18075,7 @@ if (window.ADV && ADV.onSelectTriple && ADV.onSelectTriple(index)) return;
 
             // 1. timeSandActive: 當下回合的時之沙
             // 2. sealRounds > 0: 法老王封印或時之沙的後續回合效力中
-            const isMonsterSealed = app.state.gameData.timeSandActive || (monster && monster.sealRounds && monster.sealRounds > 0);
+            const isMonsterSealed = app.state.gameData.timeSandActive || (monster && monster.sealRounds && monster.sealRounds > 0) || (monster && monster.stunRounds > 0);
 
             if (monster && monster.state === 'battle' && monster.type !== 'chest' && (monster.currentHp === undefined || monster.currentHp > 0)) {
                 // 🛑 核心邏輯：如果怪物被封印，大招將【完全被封鎖】無法發動！
@@ -16950,7 +18165,7 @@ if (window.ADV && ADV.onSelectTriple && ADV.onSelectTriple(index)) return;
                                 
                                 // 無雙技能 50% 減傷
                                 if (p.musouRounds && p.musouRounds > 0) {
-                                    let newDamage = Math.max(1, Math.floor(actualDamage * 0.5));
+                                    let newDamage = ADV.musouCut(p,actualDamage);
                                     musouBlockedDmg = actualDamage - newDamage;
                                     actualDamage = newDamage;
                                     isMusouBlocked = true;
@@ -16961,7 +18176,7 @@ if (window.ADV && ADV.onSelectTriple && ADV.onSelectTriple(index)) return;
                                 let isResisted = false; // 🛑 【修復核心】：記錄是否觸發抵抗
                                 let resistBlockedDmg = 0; // 🛑 【修復核心】：記錄裝備抵抗擋下多少傷害
                                 let reducePct = 0;
-                                if (resistInfo.prob > 0 && Math.random() * 100 < resistInfo.prob) {
+                                if (actualDamage > 0 && resistInfo.prob > 0 && Math.random() * 100 < resistInfo.prob) {
                                     reducePct = Math.min(1.0, 0.5 + (resistInfo.reduceBonus / 200));
                                     let newDamage = Math.max(1, Math.floor(actualDamage * (1 - reducePct)));
                                     resistBlockedDmg = actualDamage - newDamage;
@@ -16981,10 +18196,10 @@ if (window.ADV && ADV.onSelectTriple && ADV.onSelectTriple(index)) return;
                                 if (!roundVfxQueues[teamKey][pName]) roundVfxQueues[teamKey][pName] = [];
                                 
                                 if (isMusouBlocked || isResisted) {
-                                    roundVfxQueues[teamKey][pName].push({ text: `🛡️技能 -${actualDamage}`, color: '#3b82f6' });
+                                    roundVfxQueues[teamKey][pName].push({ text:(musouBlockedDmg>0 && actualDamage===0 && ADV.shieldOn(p))?'🛡️守護之盾免疫！':`🛡️技能 -${actualDamage}`,color:'#3b82f6' });
                                     
                                     let logMsgs = [];
-                                    if (isMusouBlocked) logMsgs.push(`【無雙護體】抵擋50%傷害(減傷${musouBlockedDmg}點)`);
+                                    if (isMusouBlocked) logMsgs.push(`${ADV.musouHitTxt(p,musouBlockedDmg)}`);
                                     if (isResisted) logMsgs.push(`【🌟抵抗(${Math.floor(resistInfo.prob)}%)】發動，抵擋了${Math.floor(reducePct * 100)}%魔物技能傷害！減傷${resistBlockedDmg}點`);
                                     
                                     // 確保只有自己受到攻擊時才在自己的畫面上幫自己廣播，避免重複送出
@@ -17026,8 +18241,9 @@ if (window.ADV && ADV.onSelectTriple && ADV.onSelectTriple(index)) return;
                 const takenCount = totalSlots - remainingCount;
                 
                 // [v4.7.5.1 新增] 全域封印檢查：若怪物被封印，則跳過所有自動攻擊判定
-                if (monster.sealRounds && monster.sealRounds > 0) {
+                if ((monster.sealRounds && monster.sealRounds > 0) || (monster.stunRounds && monster.stunRounds > 0)) {
                     console.log(`🔒 怪物被封印中，剩餘 ${monster.sealRounds} 回合，跳過攻擊判定`);
+if (monster.stunRounds > 0 && !(monster.sealRounds > 0)) { specificSpeech = '怪物陷入暈眩，無法動彈！'; app.addCombatLog('attack', '💫 怪物陷入暈眩，本回合無法行動！'); }
                     shouldAttack = false;
                     // 若是時間到，雖然不攻擊，但仍可提示
                     if (gameData.timer === 0) specificSpeech = "怪物被封印，無法動彈！";
@@ -17197,7 +18413,7 @@ if (window.ADV && ADV.onSelectTriple && ADV.onSelectTriple(index)) return;
                                 let isMusouBlocked = false;
                                 let musouBlockedDmg = 0;
                                 if (p.musouRounds && p.musouRounds > 0) {
-                                    let newDamage = Math.max(1, Math.floor(actualDamage * 0.5));
+                                    let newDamage = ADV.musouCut(p,actualDamage);
                                     musouBlockedDmg = actualDamage - newDamage;
                                     actualDamage = newDamage;
                                     isMusouBlocked = true;
@@ -17207,7 +18423,7 @@ if (window.ADV && ADV.onSelectTriple && ADV.onSelectTriple(index)) return;
                                 let isResisted = false;
                                 let resistBlockedDmg = 0;
                                 let reducePct = 0;
-                                if (resistInfo.prob > 0 && Math.random() * 100 < resistInfo.prob) {
+                                if (actualDamage > 0 && resistInfo.prob > 0 && Math.random() * 100 < resistInfo.prob) {
                                     reducePct = Math.min(1.0, 0.5 + (resistInfo.reduceBonus / 200));
                                     let newDamage = Math.max(1, Math.floor(actualDamage * (1 - reducePct)));
                                     resistBlockedDmg = actualDamage - newDamage;
@@ -17228,9 +18444,9 @@ if (window.ADV && ADV.onSelectTriple && ADV.onSelectTriple(index)) return;
                                 if (!roundVfxQueues[teamKey][pName]) roundVfxQueues[teamKey][pName] = [];
                                 
                                 if (isMusouBlocked || isResisted) {
-                                    roundVfxQueues[teamKey][pName].push({ text: `🛡️-${actualDamage}`, color: '#3b82f6' });
+                                    roundVfxQueues[teamKey][pName].push({ text:(musouBlockedDmg>0 && actualDamage===0 && ADV.shieldOn(p))?'🛡️守護之盾免疫！':`🛡️-${actualDamage}`,color:'#3b82f6' });
                                     let logMsgs = [];
-                                    if (isMusouBlocked) logMsgs.push(`【無雙護體】抵擋50%傷害(減傷${musouBlockedDmg}點)`);
+                                    if (isMusouBlocked) logMsgs.push(`${ADV.musouHitTxt(p,musouBlockedDmg)}`);
                                     if (isResisted) logMsgs.push(`【🌟抵抗(${Math.floor(resistInfo.prob)}%)】發動，抵擋了${Math.floor(reducePct * 100)}%魔物攻擊傷害！減傷${resistBlockedDmg}點`);
                                     if (pName === app.state.myName) {
                                         app.addCombatLog('item', `【${pName}】的 ${logMsgs.join('與')}。`);
@@ -17392,8 +18608,8 @@ if (window.ADV && ADV.onSelectTriple && ADV.onSelectTriple(index)) return;
                     // 判斷自己是否有無雙來顯示專屬 Toast
                     const myData = gameData.players?.[app.state.myTeam]?.[app.state.myName];
                     if (myData && myData.musouRounds > 0) {
-                        const myDamage = Math.max(1, Math.floor(damage * 0.5));
-                        app.toast(`🛡️ 受到魔物攻擊，【無雙護體】發動，僅受到 ${myDamage} 點傷害！`, 1);
+                        const myDamage = ADV.musouCut(myData,damage);
+                        app.toast(`${ADV.musouToast(myData,myDamage,damage,'魔物攻擊')}`, 1);
                     } else {
                         app.toast(`💥 受到 ${damage} 點傷害！`, 1); // 1 代表不語音朗讀 toast
                     } // 1 代表不語音朗讀 toast，避免與 speak 重疊
@@ -17504,7 +18720,8 @@ for (const slot of slots) {
 
                    // [v4.7.5.1] 處理封印回合遞減
                     let newSealRounds = (gameData.activeMonster && gameData.activeMonster.sealRounds) || 0;
-                    if (newSealRounds > 0) newSealRounds--; 
+                    if (newSealRounds > 0) newSealRounds--;
+let newStunRounds = Math.max(0, ((gameData.activeMonster && gameData.activeMonster.stunRounds) || 0) - 1); 
 
                     // [v4.7.5.5] 處理詛咒回合遞減
                     let newCurseRounds = (gameData.activeMonster && gameData.activeMonster.curseRounds) || 0;
@@ -17517,7 +18734,7 @@ for (const slot of slots) {
                         if (card && card.marks) delete card.marks;
                         if (card && card.sunderMark) delete card.sunderMark; // 清除破甲箭標記
                         if (card && card.immolate) delete card.immolate; // [新增] 清除術士烈焰焚身標記
-                        if (card && card.soloLockedBy) delete card.soloLockedBy; if (card && card.tripleLock) delete card.tripleLock; // [v4.9.6.0.10] 換局一併清除星隕鎖定
+                        if (card && card.soloLockedBy) delete card.soloLockedBy; if (card && card.tripleLock) delete card.tripleLock; if (card && card.stompLock) delete card.stompLock; // [v4.9.6.0.10] 換局一併清除星隕鎖定
 					    if (card && card.cureMark) delete card.cureMark;     // ⭐ [修正] 補上清除牧師的治癒印記，防止跨局保留
                     });
                     
@@ -17560,6 +18777,7 @@ for (const slot of slots) {
                                 // [新增] 無雙狀態
                                 if (p.musouRounds && p.musouRounds > 0) {
                                     const newRounds = p.musouRounds - 1;
+if (newRounds <= 0) updates[`players/${teamKey}/${pName}/musouShield`] = null;
                                     updates[`players/${teamKey}/${pName}/musouRounds`] = newRounds;
                                 }
                                 
@@ -17606,6 +18824,7 @@ for (const slot of slots) {
                     if (gameData.activeMonster) {
                         updates['activeMonster/sealRounds'] = newSealRounds;
                         updates['activeMonster/curseRounds'] = newCurseRounds;
+updates['activeMonster/stunRounds'] = newStunRounds;
                     }
 
                     // [v4.7.5.9] 時之沙安全鎖機制：若偵測到當下有使用時之沙，則啟動鎖定
@@ -18034,13 +19253,14 @@ if (window.ADV && ADV.blockSolo(card)) return;
                 const result = new Function(`return ${cleanFormula}`)();
                 
              if (Math.abs(result - card.number) < 0.001) {
+if (window.ADV && ADV.stompGate && ADV.stompGate(card, idx)) return;
                     // ✅ 修正點 1：將 updates 宣告移到最前面，建立單一資料流
                     const updates = {};
                     
                     // --- [v4.7.4.1] Mode 5 法則攻擊判定 (答對仍可能受傷) ---
                     const monster = app.state.gameData?.activeMonster;
                     // [v4.7.5.1 修改] 若怪物被封印 (sealRounds > 0)，則法則攻擊失效
-                    const isSealed = (monster && monster.sealRounds > 0);
+                    const isSealed = Boolean(monster && (monster.sealRounds > 0 || monster.stunRounds > 0));
                     
                     if (monster && monster.state === 'battle' && monster.mode5 && !isSealed) {
                         // 檢查算式是否包含禁止符號 (UI輸入的是: +, -, ×, ÷)
@@ -18107,7 +19327,7 @@ if (window.ADV && ADV.blockSolo(card)) return;
                             let isMusouActive = false;
                             let musouBlockedDmg = 0;
                             if (myPlayerData && myPlayerData.musouRounds > 0) {
-                                let newDamage = Math.max(1, Math.floor(damage * 0.5));
+                                let newDamage = ADV.musouCut(myPlayerData,damage);
                                 musouBlockedDmg = damage - newDamage;
                                 damage = newDamage;
                                 isMusouActive = true;
@@ -18118,7 +19338,7 @@ if (window.ADV && ADV.blockSolo(card)) return;
                             let isResisted = false;
                             let resistBlockedDmg = 0;
                             let reducePct = 0;
-                            if (resistInfo.prob > 0 && Math.random() * 100 < resistInfo.prob) {
+                            if (damage > 0 && resistInfo.prob > 0 && Math.random() * 100 < resistInfo.prob) {
                                 // 🛑 【修復核心】：減傷率 = 基礎 50% + (淬鍊總等級 / 2)%
                                 reducePct = Math.min(1.0, 0.5 + (resistInfo.reduceBonus / 200));
                                 let newDamage = Math.max(1, Math.floor(damage * (1 - reducePct)));
@@ -18164,7 +19384,7 @@ if (window.ADV && ADV.blockSolo(card)) return;
                                     const displayRatio = Math.floor(ruleProtectRatio * 100);
                                     logMsgs.push(`【${resistItemName}】抵擋${displayRatio}%傷害(減傷${elementBlockedDmg}點)`);
                                 }
-                                if (isMusouActive) logMsgs.push(`【無雙護體】抵擋50%傷害(減傷${musouBlockedDmg}點)`);
+                                if (isMusouActive) logMsgs.push(`${ADV.musouHitTxt(myPlayerData,musouBlockedDmg)}`);
                                 if (isResisted) logMsgs.push(`【🌟抵抗(${Math.floor(resistInfo.prob)}%)】發動，抵擋了${Math.floor(reducePct * 100)}%法則反噬傷害！減傷${resistBlockedDmg}點`);
                                 
                                 toastMsg = `🛡️ 護盾發動！抵擋了法則反噬傷害！`;
@@ -18564,7 +19784,7 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                                 const item = app.state.globalSettings?.blackMarketList?.[itemId];
                                 if (item) {
                                     if (item.name.includes('職業書')) pHasAnyClassBook = true;
-                                    if (item.name.includes('戰士職業書')) pHasWarriorBook = true;
+                                    if (item.name.includes('戰士職業書') || item.name.includes('守護騎士職業書')) pHasWarriorBook = true;
                                     if (item.name.includes('射手職業書') || item.name.includes('聖殿遊俠職業書')) pHasArcherBook = true;
                                     if (item.name.includes('術士職業書') || item.name.includes('牧師職業書') || item.name.includes('魔導師職業書')) pHasMagicBook = true;
                                 }
@@ -19085,7 +20305,7 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
 
                         const monsterSkillListForThorns = app.state.gameData.activeMonster?.campaignSkills || [];
                         monsterSkillListForThorns.forEach(sk => {
-                            if (sk.name && sk.name.includes('荊棘')) {
+                            if (sk.name && sk.name.includes('荊棘') && !(app.state.gameData.activeMonster && app.state.gameData.activeMonster.stunRounds > 0) && !(window.ADV && ADV.stompPending && ADV.stompPending())) {
                                 // 🛑 【修復核心】：若觸發「烈焰焚身」，則該次攻擊被視為純魔法爆發，【完全不觸發】荊棘反彈！
                                 if (!immolateTriggered) {
                                     // 依據等級計算反彈比例 (LV1:25%, LV2:40%, LV3:55%, LV4:70%, LV5:85%)
@@ -19106,7 +20326,7 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
 
                             // 1. 無雙減傷 (50%)
                             if (myPlayerData && myPlayerData.musouRounds > 0) {
-                                let newDamage = Math.max(1, Math.floor(actualThornsDamage * 0.5));
+                                let newDamage = ADV.musouCut(myPlayerData,actualThornsDamage);
                                 musouBlockedDmg = actualThornsDamage - newDamage;
                                 actualThornsDamage = newDamage;
                                 isMusouBlocked = true;
@@ -19118,7 +20338,7 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                             let resistBlockedDmg = 0;
                             let reducePct = 0;
 
-                            if (resistInfo.prob > 0 && Math.random() * 100 < resistInfo.prob) {
+                            if (actualThornsDamage > 0 && resistInfo.prob > 0 && Math.random() * 100 < resistInfo.prob) {
                                 reducePct = Math.min(1.0, 0.5 + (resistInfo.reduceBonus / 200));
                                 let newDamage = Math.max(1, Math.floor(actualThornsDamage * (1 - reducePct)));
                                 resistBlockedDmg = actualThornsDamage - newDamage;
@@ -19136,9 +20356,9 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                             // 4. 視覺跳字與日誌特效 (改用 vfxMsg 廣播給所有玩家，完美解決 roundVfxQueues 未定義問題)
                             let vfxItems = [];
                             if (isMusouBlocked || isResisted) {
-                                vfxItems.push({ text: `🛡️反傷 -${actualThornsDamage}`, color: '#3b82f6' });
+                                vfxItems.push({ text: `${ADV.shieldText(myPlayerData,actualThornsDamage,'🛡️反傷 -')}`, color: '#3b82f6' });
                                 let logMsgs = [];
-                                if (isMusouBlocked) logMsgs.push(`【無雙護體】抵擋50%反傷(減免${musouBlockedDmg}點)`);
+                                if (isMusouBlocked) logMsgs.push(`${ADV.shieldOn(myPlayerData) ? '【🛡️守護之盾】免疫反傷(減免' + musouBlockedDmg + '點)' : '【無雙護體】抵擋50%反傷(減免' + musouBlockedDmg + '點)'}`);
                                 if (isResisted) logMsgs.push(`【🌟抵抗】發動，抵擋了${Math.floor(reducePct * 100)}%反傷！減免${resistBlockedDmg}點`);
                                 app.addCombatLog('item', `【${app.state.myName}】遭到魔物「${thornsSkillName}」反傷 ${actualThornsDamage} 點！(${logMsgs.join('、')})`);
                             } else {
@@ -19209,7 +20429,7 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                             }
                         });
 
-                        if (blockedDamage > 0) { if (sunderTriggered || card.tripleLock) {
+                        if (blockedDamage > 0) { if (sunderTriggered || card.tripleLock || card.stompLock) {
                                 // 🛑 【破甲箭特權】：強制貫穿鐵壁、重甲與霸體的減傷
                                 blockedDamage = 0; 
                                 successMsg += ` (破甲箭無視防禦!)`;
@@ -19276,7 +20496,7 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                         
                         let shieldAbsorbed = false;
                         let currentShields = app.state.gameData.activeMonster?.shieldStacks || 0;
-                        if (currentShields > 0) { if (sunderTriggered || card.tripleLock) {
+                        if (currentShields > 0) { if (sunderTriggered || card.tripleLock || card.stompLock) {
                                 // [修復 Bug 1] 破甲箭發動，強制將怪物護盾層數歸零
                                 updates['activeMonster/shieldStacks'] = 0; 
                                 
@@ -19299,7 +20519,8 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                         
                         // [v4.9.6.0.10] 星隕結算：同步傳入減傷數值並廣播給全隊觀看
                         __calc.blockedDamage = blockedDamage || 0;
-                        var __tripleRes = (window.ADV && ADV.tripleFor) ? ADV.tripleFor(card, idx, damage, updates, { calc: __calc, equipItems: equipItems, petDamage: petDamage }) : null;
+                        var __stompRes = (window.ADV && ADV.stompFor) ? ADV.stompFor(card,idx,damage,updates,{ calc:__calc,equipItems:equipItems,petDamage:petDamage }) : null; if (__stompRes) { damage = __stompRes.totalDmg; }
+var __tripleRes = (!__stompRes && window.ADV && ADV.tripleFor)?ADV.tripleFor(card, idx, damage, updates, { calc: __calc, equipItems: equipItems, petDamage: petDamage }) : null;
                         if (__tripleRes) {
                             damage = __tripleRes.totalDmg;
                             const __tripleId = Date.now() + '_' + Math.random().toString(36).slice(2, 6);
@@ -19307,7 +20528,7 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                             updates['tripleVfxTrigger'] = JSON.parse(JSON.stringify({ id: __tripleId, time: Date.now(), caster: app.state.myName, res: ADV.tripleSyncPayload(__tripleRes) }));
                             ADV.tripleShow(__tripleRes);
                         }
-                        var __starRes = __tripleRes ? null : ((window.ADV && ADV.starfallFor) ? ADV.starfallFor(card, idx, damage, updates, { calc: __calc, equipItems: equipItems, petDamage: petDamage }) : null);
+                        var __starRes = (__tripleRes || __stompRes)?null: ((window.ADV && ADV.starfallFor) ? ADV.starfallFor(card, idx, damage, updates, { calc: __calc, equipItems: equipItems, petDamage: petDamage }) : null);
                         if (__starRes) {
                             damage = __starRes.totalDmg;
                             const __starId = Date.now() + '_' + Math.random().toString(36).slice(2, 6);
@@ -19315,10 +20536,10 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                             updates['starfallVfxTrigger'] = { id: __starId, time: Date.now(), caster: app.state.myName, res: { totalDmg: __starRes.totalDmg, lockDmg: __starRes.lockDmg, meteorDmg: __starRes.meteorDmg, lockIdx: __starRes.lockIdx, targets: __starRes.targets, destroyed: __starRes.destroyed } };
                             if (window.ADV && ADV.starfallShow) ADV.starfallShow(__starRes);
                         }
-                        if (!shieldAbsorbed || __starRes || __tripleRes) {
-                            if (!__tripleRes && !__starRes) app.showDamageText(playerDamage);
+                        if (!shieldAbsorbed || __starRes || __tripleRes || __stompRes) {
+                            if (!__tripleRes && !__stompRes && !__starRes) app.showDamageText(playerDamage);
                             // [v4.9.6.0.10] 若已觸發星隕演出，跳過單卡燃燒特效避免動畫重疊（傷害與層數照算）
-                            if (immolateTriggered && !__starRes && !__tripleRes) {
+                            if (immolateTriggered && !__starRes && !__tripleRes && !__stompRes) {
                                 app.triggerImmolateExplosion(idx, immolateBonusDamage, immoMeta);
                             }
 
@@ -19350,7 +20571,7 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                                         app.playSe('hit1'); 
                                     }
                                 }, 400);
-                            } else if (!__starRes && !__tripleRes) { const myChar = app.state.rpgChars[app.state.myName];
+                            } else if (!__starRes && !__tripleRes && !__stompRes) { const myChar = app.state.rpgChars[app.state.myName];
                                 if (myChar && myChar.pet && !myChar.pet.isHidden) {
                                     myChar.pet.state = 'action';
                                     myChar.pet.actionType = 'flower'; 
@@ -19400,7 +20621,7 @@ const currentMonsterHp = app.state.gameData.activeMonster?.currentHp || 0;
                         else if (weakMult === 1.5) weakText = "× 1.5(虛弱)";
                         else if (weakMult === 1.3) weakText = "× 1.3(破甲箭)";
                         
-                        if (__tripleRes) { logMsg += ADV.tripleLogPart(__tripleRes,{ shield:shieldAbsorbed }); } else if (__starRes) { logMsg += ADV.starLogPart(__starRes,{ shield:shieldAbsorbed });
+                        if (__stompRes) { logMsg += ADV.stompLogPart(__stompRes); } else if (__tripleRes) { logMsg += ADV.tripleLogPart(__tripleRes,{ shield:shieldAbsorbed }); } else if (__starRes) { logMsg += ADV.starLogPart(__starRes,{ shield:shieldAbsorbed });
  } else if (shieldAbsorbed) { logMsg += `致命一擊，但被【護盾】完全抵擋了！(護盾剩餘 ${currentShields} 層)`;
                         } else if (weakMult > 1) {
                             logMsg += `(${fullFormula}) ${weakText}${__fullStarBurn ? " × 1.2(星炎滿層)" : ""} = ${playerDamage} 點傷害！`;
@@ -19412,7 +20633,7 @@ const currentMonsterHp = app.state.gameData.activeMonster?.currentHp || 0;
                             }
                         }
 
-                        if (petDamage > 0 && !__starRes && !__tripleRes) logMsg += ` 🐾 ${petNameStr}${petLogText}，追加 ${petDamage} 點傷害！`;
+                        if (petDamage > 0 && !__starRes && !__tripleRes && !__stompRes) logMsg += ` 🐾 ${petNameStr}${petLogText}，追加 ${petDamage} 點傷害！`;
                         if (typeof blockedDamage !== 'undefined' && blockedDamage > 0) {
                             const skillNamesStr = (typeof blockSkillNames !== 'undefined' && blockSkillNames.length > 0) ? [...new Set(blockSkillNames)].join('與') : '技能';
                             logMsg += ` (${skillNamesStr}抵擋了 ${blockedDamage} 傷)`;
@@ -19449,7 +20670,7 @@ const currentMonsterHp = app.state.gameData.activeMonster?.currentHp || 0;
                         }
 
                         // [新增] 廣播攻擊衝刺動作給全體 (進階奧義動畫演出期間略過，避免圖層打架)
-                        if (!__tripleRes && !__starRes) {
+                        if (!__tripleRes && !__stompRes && !__starRes) {
                             updates[`players/${app.state.myTeam}/${app.state.myName}/manualAction`] = {
                                 type: 'attack_dash',
                                 timestamp: Date.now()
@@ -19653,7 +20874,7 @@ if (newLv > oldLv) {
                     // --- [v4.7.4] Mode 3 懲罰攻擊邏輯 ---
                     const monster = app.state.gameData?.activeMonster;
                     // [v4.7.5.1 修改] 若怪物被封印，懲罰攻擊失效
-                    const isSealed = (monster && monster.sealRounds > 0);
+                    const isSealed = Boolean(monster && (monster.sealRounds > 0 || monster.stunRounds > 0));
                     
                     // 檢查是否為模式3且處於戰鬥中，且未被封印
                     if (monster && monster.state === 'battle' && monster.mode3 && !isSealed) {
@@ -19672,7 +20893,7 @@ if (newLv > oldLv) {
                             const myPlayerData = app.state.gameData?.players?.[app.state.myTeam]?.[app.state.myName];
                             let isMusouActive = false;
                             if (myPlayerData && myPlayerData.musouRounds > 0) {
-                                damage = Math.max(1, Math.floor(damage * 0.5));
+                                damage = ADV.musouCut(myPlayerData,damage);
                                 isMusouActive = true;
                             }
                             
@@ -19709,7 +20930,7 @@ if (newLv > oldLv) {
                             app.showDamageText(damageText, '#ef4444', app.state.isHost ? 'teacher-personal-board' : 'student-squad-section');
                             
                             if (isMusouActive) {
-                                app.toast(`🛡️ 【無雙護體】發動！抵擋了部分答錯懲罰，僅受到 ${damage} 點傷害！`, 1);
+                                app.toast(`🛡️ ${ADV.musouTag(myPlayerData)}發動！抵擋了部分答錯懲罰，僅受到 ${damage} 點傷害！`, 1);
                             } else {
                                 app.toast(`⚡ 答錯懲罰！受到 ${damage} 點傷害！`, 1);
                             }
@@ -20587,7 +21808,7 @@ if (newLv > oldLv) {
                                 const blocked = hit.musouBlocked > 0 || hit.isResisted;
                                 updates[`players/${teamKey}/${pName}/vfxMsg`] = {
                                     time: Date.now() + Math.random(),
-                                    items: [{ text: blocked ? `🛡️-${hit.actualDamage}` : `-${hit.actualDamage}`, color: blocked ? '#3b82f6' : '#ef4444' }]
+                                    items:[{ text:(hit.shieldImmune?'🛡️守護之盾免疫！':(blocked?`🛡️-${hit.actualDamage}`:`-${hit.actualDamage}`)),color:blocked?'#3b82f6':'#ef4444' }]
                                 };
                                 if (newHp <= 0 && oldHp > 0) {
                                     if (pName === hostName) {
@@ -20742,7 +21963,7 @@ if (newLv > oldLv) {
                                         let isMusouBlocked = false;
                                         let musouBlockedDmg = 0;
                                         if (p.musouRounds && p.musouRounds > 0) {
-                                            let newDamage = Math.max(1, Math.floor(actualDamage * 0.5));
+                                            let newDamage = ADV.musouCut(p,actualDamage);
                                             musouBlockedDmg = actualDamage - newDamage;
                                             actualDamage = newDamage;
                                             isMusouBlocked = true;
@@ -20752,7 +21973,7 @@ if (newLv > oldLv) {
                                         let isResisted = false;
                                         let resistBlockedDmg = 0;
                                         let reducePct = 0;
-                                        if (resistInfo.prob > 0 && Math.random() * 100 < resistInfo.prob) {
+                                        if (actualDamage > 0 && resistInfo.prob > 0 && Math.random() * 100 < resistInfo.prob) {
                                             reducePct = Math.min(1.0, 0.5 + (resistInfo.reduceBonus / 200));
                                             let newDamage = Math.max(1, Math.floor(actualDamage * (1 - reducePct)));
                                             resistBlockedDmg = actualDamage - newDamage;
@@ -20767,9 +21988,9 @@ if (newLv > oldLv) {
                                         // 🛑 【修復核心】：優化戰鬥減傷日誌文字
                                         let vfxItems = [];
                                         if (isMusouBlocked || isResisted) {
-                                            vfxItems.push({ text: `🛡️-${actualDamage}`, color: '#3b82f6' });
+                                            vfxItems.push({ text:(musouBlockedDmg>0 && actualDamage===0 && ADV.shieldOn(p))?'🛡️守護之盾免疫！':`🛡️-${actualDamage}`,color:'#3b82f6' });
                                             let logMsgs = [];
-                                            if (isMusouBlocked) logMsgs.push(`【無雙護體】抵擋50%傷害(減傷${musouBlockedDmg}點)`);
+                                            if (isMusouBlocked) logMsgs.push(`${ADV.musouHitTxt(p,musouBlockedDmg)}`);
                                             if (isResisted) logMsgs.push(`【🌟抵抗(${Math.floor(resistInfo.prob)}%)】發動，抵擋了${Math.floor(reducePct * 100)}%迅擊傷害！減傷${resistBlockedDmg}點`);
                                             if (pName === app.state.myName) {
                                                 app.addCombatLog('item', `【${pName}】的 ${logMsgs.join('與')}。`);
@@ -20805,8 +22026,8 @@ if (newLv > oldLv) {
                             const myData = playersData?.[app.state.myTeam]?.[app.state.myName];
                             let toastMsg = `⚡ 【迅擊】發動！全體受到 ${damage} 點傷害！`;
                             if (myData && myData.musouRounds > 0) {
-                                const myDamage = Math.max(1, Math.floor(damage * 0.5));
-                                toastMsg = `🛡️ 【迅擊】發動！護體與抵抗生效，僅受 ${myDamage} 點傷害！`;
+                                const myDamage = ADV.musouCut(myData,damage);
+                                toastMsg = `${ADV.shieldOn(myData) ? '🛡️ 【迅擊】守護之盾免疫傷害！（0 傷）' : '🛡️ 【迅擊】發動！護體與抵抗生效，僅受 ' + myDamage + ' 點傷害！'}`;
                             }
                             app.toast(toastMsg, 1);
                             app.addCombatLog('attack', `⚠️ 【${template.name}】發動了 ⚡ 迅擊，對全體造成了 ${damage} 點傷害！`);
@@ -22664,7 +23885,7 @@ if (newLv > oldLv) {
             const mobMusouBadge = app.el('mobile-musou-badge');
             if (mobMusouBadge) {
                 if (musouRounds > 0) {
-                    mobMusouBadge.classList.remove('hidden');
+mobMusouBadge.classList.remove('hidden');
                     const musouValEl = app.el('mobile-musou-val');
                     if (musouValEl) musouValEl.textContent = musouRounds;
                 } else {
@@ -22773,7 +23994,7 @@ if (newLv > oldLv) {
                         const item = globalList[itemId];
                         if (item) {
                             if (item.name.includes('職業書')) hasAnyClassBook = true;
-                            if (item.name.includes('戰士職業書')) hasWarriorBook = true;
+                            if (item.name.includes('戰士職業書') || item.name.includes('守護騎士職業書')) hasWarriorBook = true;
                             if (item.name.includes('射手職業書') || item.name.includes('聖殿遊俠職業書')) hasArcherBook = true;
                             if (item.name.includes('術士職業書') || item.name.includes('魔導師職業書')) hasWarlockBook = true;
                             if (item.name.includes('牧師職業書')) { hasClericBook = true; hasAnyClassBook = true; } // 牧師也算通用職業書
@@ -22801,7 +24022,7 @@ if (newLv > oldLv) {
                         clickAction    = 'app.useAngelsBlessing()';
                         skillIcon      = 'https://class.kh.edu.tw/sites/30033/upload_file/6/%E6%B2%BB%E7%99%92%E8%A1%93(%E7%99%82%E5%82%B7)%E5%9C%96%E7%A4%BA.png';
                         skillTitle     = `天使祝福：全隊回復 30 生命並救援死亡隊友！(消耗聚氣 8/8 與魔力 100/100)`;
-                    } else if (window.ADV && (ADV.ultBtn(myData) || ADV.rangerBtn(myData))) { var __advU = (ADV.ultBtn(myData) || ADV.rangerBtn(myData)); containerClass = __advU.containerClass; filterClass = __advU.filterClass; clickAction = __advU.clickAction; skillIcon = __advU.skillIcon; skillTitle = __advU.skillTitle; } else if (isChargeReady) {
+                    } else if (window.ADV && ADV.advBtn(myData)) { var __advU = ADV.advBtn(myData); containerClass = __advU.containerClass; filterClass = __advU.filterClass; clickAction = __advU.clickAction; skillIcon = __advU.skillIcon; skillTitle = __advU.skillTitle; } else if (isChargeReady) {
                         containerClass = 'cursor-pointer hover:scale-110 drop-shadow-[0_0_12px_rgba(34,197,94,0.8)]';
                         filterClass    = 'filter-none drop-shadow-md';
                         clickAction    = 'app.useNoviceHeal()';
@@ -22977,7 +24198,7 @@ if (newLv > oldLv) {
                     let musouFilterClass = isMusouReady ? 'filter-none drop-shadow-md' : 'filter-none opacity-90';
                     let musouClickAction = isMusouReady && !isMusouActive ? 'app.useMusouSkill()' : '';
 
-                    if (isMusouActive) musouClickAction = `app.toast('🔥 無雙狀態發動中！剩餘 ${myData.musouRounds} 回合', 1)`;
+                    if (isMusouActive) musouClickAction = `ADV.musouInfo()`;
                     
                     // 🛑 【修復核心】：技能封印優先級次於死亡狀態
                     if (isDead) {
@@ -22987,11 +24208,11 @@ if (newLv > oldLv) {
                     } else if (!isMusouActive && debuffs.disableSkill) { 
                         musouContainerClass = 'cursor-not-allowed opacity-50 grayscale';
                         musouFilterClass = 'grayscale opacity-50';
-                        musouClickAction = `app.toast('🚫 技能封印：本回合無法施放無雙！', 1)`;
+                        musouClickAction = `app.toast('🚫 技能封印：本回合無法施放' + (ADV.isKnight(myData)?'守護之盾':'無雙') + '！',1)`;
                     }
                     
                     const musouMaskHeight = isMusouActive ? 0 : (100 - musouPct);
-                    html += `<div onclick="${musouClickAction}" class="relative w-10 h-10 lg:w-12 lg:h-12 bg-transparent transition-all group ${musouContainerClass}" title="無雙：可解圖騰發亮指示，且受到所有傷害減少 50% (持續2回合，需聚氣6次，目前${musouCharge}/${maxMusouCharge})${isMusouActive ? ' ⚡發動中！' : ''}"><img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E7%84%A1%E9%9B%99%E6%8A%80%E8%83%BD.png" class="absolute inset-0 w-full h-full object-contain grayscale opacity-40"><img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E7%84%A1%E9%9B%99%E6%8A%80%E8%83%BD.png" class="absolute inset-0 w-full h-full object-contain ${musouFilterClass}" style="clip-path: inset(${musouMaskHeight}% 0 0 0); transition: clip-path 0.4s ease-out;"></div>`;
+                    html += `<div onclick="${musouClickAction}" class="relative w-10 h-10 lg:w-12 lg:h-12 bg-transparent transition-all group ${musouContainerClass}" title="${ADV.musouBtnTitle(myData)} (持續2回合，需聚氣6次，目前${musouCharge}/${maxMusouCharge})${isMusouActive ? ' ⚡發動中！' : ''}"><img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E7%84%A1%E9%9B%99%E6%8A%80%E8%83%BD.png" class="absolute inset-0 w-full h-full object-contain grayscale opacity-40"><img src="https://class.kh.edu.tw/sites/30033/upload_file/6/%E7%84%A1%E9%9B%99%E6%8A%80%E8%83%BD.png" class="absolute inset-0 w-full h-full object-contain ${musouFilterClass}" style="clip-path: inset(${musouMaskHeight}% 0 0 0); transition: clip-path 0.4s ease-out;"></div>`;
                 }
              
                 skillCon.innerHTML = html;
@@ -23357,7 +24578,7 @@ if (newLv > oldLv) {
         // --- [新增] 施展戰士技能：無雙 ---
         useMusouSkill: () => {
             // 🛑 【修復核心】：底層邏輯阻斷技能封印
-            if (app.getMonsterRoundDebuffs().disableSkill) return app.toast('🚫 技能封印：本回合無法施放無雙！', 1);
+            if (app.getMonsterRoundDebuffs().disableSkill) return app.toast('🚫 技能封印：本回合無法施放' + (ADV.isKnight(myData)?'守護之盾':'無雙') + '！',1);
 
             const myData = app.state.gameData?.players?.[app.state.myTeam]?.[app.state.myName];
             if (!myData) return;
@@ -23366,7 +24587,7 @@ if (newLv > oldLv) {
             if (myData.hp <= 0) return app.toast('💀 重傷狀態無法施展技能！', 1);
             const curCharge = myData.musouCharge !== undefined ? myData.musouCharge : 6; // 預設滿氣
             if (curCharge < 6) return app.toast(`⚠️ 戰意尚未滿溢！(${curCharge}/6) 請繼續破解圖騰。`, 1);
-            if (myData.musouRounds > 0) return app.toast('🔥 無雙狀態已經在發動中了！', 1);
+            if (myData.musouRounds > 0) return app.toast(((window.ADV && ADV.isKnight && ADV.isKnight(myData)) ? '🛡️ 守護之盾已經在發動中了！' : '🔥 無雙狀態已經在發動中了！'),1);
 
             // 空發防護：確保當前版面至少有一個可解數字
             const dice = app.state.gameData.dice;
@@ -23393,17 +24614,17 @@ if (newLv > oldLv) {
                     const c = p.musouCharge !== undefined ? p.musouCharge : 6;
                     if (c >= 6) {
                         p.musouCharge = 0; // 消耗所有聚氣
-                        p.musouRounds = 2; // 設定無雙狀態兩回合
+                        p.musouRounds = 2; p.musouShield = (window.ADV && ADV.isKnight && ADV.isKnight(p)) ? true : null; // 設定無雙狀態兩回合
                     }
                 }
                 return p;
             }, (error, committed) => {
                 if (committed) {
-                    app.toast('🔥 施展【無雙】！可解圖騰已發亮指示 (持續2回合)', 1);
-                    app.speak('無雙覺醒');
+                    app.toast((window.ADV && ADV.musouCastToast) ? ADV.musouCastToast(myData) : '🔥 施展【無雙】！可解圖騰已發亮指示 (持續2回合)', 1);
+                    app.speak((window.ADV && ADV.isKnight && ADV.isKnight(myData)) ? '守護之盾覺醒' : '無雙覺醒'); if (window.ADV_KNIGHT_UI && ADV.isKnight && ADV.isKnight(myData)) ADV_KNIGHT_UI.castFx();
                     
-                    app.showDamageText("無雙", "#eab308", app.state.isHost ? 'teacher-personal-board' : 'student-squad-section'); 
-                    app.addCombatLog('item', `【${app.state.myName}】施展戰士技能【無雙】，在戰場上無人可擋。`);
+                    app.showDamageText(((window.ADV && ADV.isKnight && ADV.isKnight(myData)) ? "守護之盾" : "無雙"),"#eab308", app.state.isHost ? 'teacher-personal-board' : 'student-squad-section'); 
+                    app.addCombatLog('item', `【${app.state.myName}】施展戰士技能【${(window.ADV && ADV.isKnight && ADV.isKnight(myData)) ? '守護之盾' : '無雙'}】，在戰場上無人可擋。`);
                     
                     // 觸發重新渲染UI
                     app.renderStudentInventory(app.state.gameData.players);
@@ -23423,7 +24644,7 @@ if (newLv > oldLv) {
                 app.state.isSunderMode = false; // 互斥關閉
                 app.state.isImmolateMode = false; // 互斥關閉
                 app.state.isCureMode = false; // 互斥關閉
-                app.state.isStarfallMode = false; app.state.isTripleMode = false; // 互斥關閉
+                app.state.isStarfallMode = false; app.state.isTripleMode = false; app.state.isStompMode = false; // 互斥關閉
                 app.toast('📍 標記模式已開啟！請點選金字塔上要標記的數字。', 1);
                 
                 // [新增] 讓角色原地轉向朝上(背對鏡頭)，擺出準備衝刺的姿勢
@@ -23455,7 +24676,7 @@ if (newLv > oldLv) {
                 app.state.isMarkingMode = false; // 互斥關閉
                 app.state.isImmolateMode = false; // 互斥關閉
                 app.state.isCureMode = false; // 互斥關閉
-                app.state.isStarfallMode = false; app.state.isTripleMode = false; // 互斥關閉
+                app.state.isStarfallMode = false; app.state.isTripleMode = false; app.state.isStompMode = false; // 互斥關閉
                 app.toast('🏹 破甲箭瞄準中！請點選金字塔上的數字。', 1);
             } else {
                 app.toast('已取消破甲箭瞄準', 1);
@@ -23474,7 +24695,7 @@ if (newLv > oldLv) {
                 app.state.isMarkingMode = false; // 互斥關閉
                 app.state.isSunderMode = false; // 互斥關閉
                 app.state.isCureMode = false; // 互斥關閉
-                app.state.isStarfallMode = false; app.state.isTripleMode = false; // 互斥關閉
+                app.state.isStarfallMode = false; app.state.isTripleMode = false; app.state.isStompMode = false; // 互斥關閉
                 app.toast('🔥 ' + ADV.immoName() + '準備！請點選要燃燒的數字卡牌。',1);
             } else {
                 app.toast('🔥 已取消施放' + ADV.immoName(),1);
@@ -23497,7 +24718,7 @@ if (newLv > oldLv) {
                 app.state.isMarkingMode = false;   // 互斥關閉
                 app.state.isSunderMode = false;    // 互斥關閉
                 app.state.isImmolateMode = false;  // 互斥關閉
-                app.state.isStarfallMode = false; app.state.isTripleMode = false;  // 互斥關閉
+                app.state.isStarfallMode = false; app.state.isTripleMode = false; app.state.isStompMode = false;  // 互斥關閉
                 app.toast('💖 治癒術準備！請點選卡牌賦予回復印記。', 1);
             } else {
                 app.toast('💖 已取消施放治癒術', 1);
