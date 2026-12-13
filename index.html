@@ -7,7 +7,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>神殿試煉 v4.9.6.2.2 - 冒險模式</title>
+    <title>神殿試煉 v4.9.6.2.3 - 冒險模式</title>
     <!-- [新增] 解決 favicon 404 錯誤，使用 SVG Emoji 作為分頁小圖示 -->
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏺</text></svg>">
     <!-- 攔截 Tailwind CDN 的生產環境警告 -->
@@ -1372,7 +1372,7 @@ function decorateMusouLabels() {
  for (var j = 0; j < ts.length; j++) { ts[j].title = tip; }
 }
 
-window.ADV = {version:'v4.9.6.2.2',
+window.ADV = {version:'v4.9.6.2.3',
     ASSET: ASSET,
     CLASSES: CLASSES,
     STAR: STAR,
@@ -1409,6 +1409,284 @@ window.ADV = {version:'v4.9.6.2.2',
     onWrongAnswer:onWrongAnswer,findPlayerSolution:findPlayerSolution,isKnight:isKnight,musouCut:musouCut,shieldOn:shieldOn,musouName:musouName,myMusouName:myMusouName,readyNameFor:readyNameFor,musouTag:musouTag,musouHitTxt:musouHitTxt,musouToast:musouToast,musouStatusText:musouStatusText,musouCastToast:musouCastToast,musouBtnTitle:musouBtnTitle,shieldText:shieldText,stompBtn:stompBtn,advBtn:advBtn,useStomp:useStomp,onSelectStomp:onSelectStomp,cancelStomp:cancelStomp,stompGate:stompGate,stompFor:stompFor,stompLogPart:stompLogPart,stompShow:stompShow,stompPending:stompPending,stompReady:stompReady,pendingStomp:pendingStomp,decorateStun:decorateStun,decorateMusouLabels:decorateMusouLabels,musouInfo:musouInfo,comboBonus:comboBonus,stunAfterRound:stunAfterRound,checkStompDeath:checkStompDeath,stompWrong:stompWrong,PRIEST:PRIEST,isPriest:isPriest,isEchoMark:isEchoMark,cureName:cureName,cureMarkName:cureMarkName,cureBaseHeal:cureBaseHeal,cureIcon:cureIcon,cureBtnTitle:cureBtnTitle,calcEchoSolve:calcEchoSolve,rollHolyBath:rollHolyBath,priestReady:priestReady,priestBtn:priestBtn,useHolyBarrier:useHolyBarrier,holyBarrierShow:holyBarrierShow,echoStrikeShow:echoStrikeShow,holyBathInfo:holyBathInfo
   };
 })();
+</script>
+<script id="v4-9-6-2-3-core">
+/* ==========================================================================
+ * [v4.9.6.2.3] 世界樹聖劍／回復翻倍／溢出轉傷／強化繼承 —— 純函式核心
+ * 本檔為「可被測試」的純邏輯，無 DOM、無 Firebase 依賴。
+ * 嵌入主檔時逐字放入 <script id="v4-9-6-2-3-core"> 區塊。
+ * ========================================================================== */
+(function (root) {
+  'use strict';
+
+  var CFG = {
+    // ---- 世界樹聖劍官方數值（內建預設，僅在後台無有效設定時啟用）----
+    WORLD_TREE_NAME: '世界樹聖劍',
+    WORLD_TREE_BASE_ATK: 8,          // 基礎攻擊力 +8
+    WORLD_TREE_SINGLE_ADD: 3,        // 單個 + 額外傷害 +3
+    WORLD_TREE_SINGLE_HEAL: [3, 6],  // 單個 + 回血 3~6
+    WORLD_TREE_MULTI_ADD: 5,         // 連續 + (≥2) 額外傷害 總計 +5（取代，不疊加）
+    WORLD_TREE_MULTI_HEAL: [4, 8],   // 連續 + (≥2) 回血 4~8（取代，不疊加）
+    WORLD_TREE_DOUBLE_BASE: 40,      // 回復翻倍基礎觸發率 40%
+    WORLD_TREE_DOUBLE_PER_LV: 4,     // 每強化 +1 額外 +4%
+    WORLD_TREE_DOUBLE_CAP: 100,      // 觸發率上限 100%
+    WORLD_TREE_DOUBLE_MULT: 2,       // 翻倍倍率 ×2
+    WORLD_TREE_OVERFLOW_MULT: 1,     // 溢出轉傷預設 1:1
+    ENHANCE_MAX_LV: 15
+  };
+
+  function num(v, d) {
+    var n = Number(v);
+    return isFinite(n) ? n : (d === undefined ? 0 : d);
+  }
+  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+  function randInt(lo, hi, rng) {
+    var r = (typeof rng === 'function') ? rng : Math.random;
+    var a = Math.min(lo, hi), b = Math.max(lo, hi);
+    return Math.floor(r() * (b - a + 1)) + a;
+  }
+
+  /* 統計公式中各符號數量（與主檔 countAddInFormula 等價） */
+  function countOps(formula) {
+    var f = String(formula || '');
+    return {
+      add: (f.match(/\+/g) || []).length,
+      sub: (f.match(/-/g) || []).length,
+      mul: (f.match(/×/g) || []).length,
+      div: (f.match(/÷/g) || []).length
+    };
+  }
+
+  /* ---------- 1. 條件判定（與 executeCrafting 既有 effect 判斷一致） ---------- */
+  function conditionMet(effect, counts) {
+    var op = effect.operator;
+    var min = Number(effect.minCount || 0);
+    if (op === 'none') return true;
+    if (op === '+') return counts.add >= min;
+    if (op === '-') return counts.sub >= min;
+    if (op === '×') return counts.mul >= min;
+    if (op === '÷') return counts.div >= min;
+    return false;
+  }
+
+  /* ---------- 2. 強化加成：每強化 +1 額外提高發動率 ---------- */
+  /* 回傳最終發動率(0~100)。baseProb 為效果設定之發動率(%)；
+   * perLv 為每級加成(%)；cap 為上限(%)，未填或 0 時預設 100。 */
+  function effectiveProb(baseProb, enhanceLv, perLv, cap) {
+    var base = num(baseProb, 100);
+    var lv = Math.max(0, Math.min(CFG.ENHANCE_MAX_LV, Math.floor(num(enhanceLv, 0))));
+    var pl = num(perLv, 0);
+    var cp = num(cap, 0);
+    var ceiling = cp > 0 ? cp : 100;
+    return clamp(base + lv * pl, 0, ceiling);
+  }
+
+  /* ---------- 3. 世界樹聖劍：後台是否已有「有效」設定 ---------- */
+  /* 「有效後台設定」定義：levelData 內存在任一 heal_random / add_flat_dmg /
+   * heal_mult / overflow_heal_dmg 效果，或 baseStats.atkBonus > 0。
+   * 只存有預設 0 值的 baseStats（atkBonus=0）與空陣列，視為「無有效設定」。 */
+  function hasEffectiveBackendConfig(lvData) {
+    if (!lvData || typeof lvData !== 'object') return false;
+    var bs = lvData.baseStats;
+    if (bs && num(bs.atkBonus, 0) > 0) return true;
+    var list = Array.isArray(lvData.specialEffects) ? lvData.specialEffects : [];
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i] && list[i].type;
+      if (t === 'heal_random' || t === 'add_flat_dmg' || t === 'heal_mult' || t === 'overflow_heal_dmg') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isWorldTreeName(name) {
+    return String(name || '').indexOf(CFG.WORLD_TREE_NAME) !== -1;
+  }
+
+  /* 內建世界樹聖劍規格：注意 add_flat_dmg 與既有烈焰／深淵冒險者之劍一致採累進制（單+ 為 +3，連++ 再 +2 合計 +5）；
+   * heal_random 則經 dedupeHealTiers 同裝備同符號取最高達成門檻（單+ 為 3~6，連++ 升級為 4~8 不相加）。 */
+  function worldTreeBuiltinLvData() {
+    return {
+      baseStats: { hpBonus: 0, atkBonus: CFG.WORLD_TREE_BASE_ATK, resistProb: 0 },
+      entryItems: [],
+      specialEffects: [
+        // 單加：1 個 + 時 額外 +3 傷、回 3~6
+        { operator: '+', minCount: 1, type: 'add_flat_dmg', prob: 100, valA: CFG.WORLD_TREE_SINGLE_ADD, valB: 0, valC: 0, _builtin: 'wt_single_add' },
+        { operator: '+', minCount: 1, type: 'heal_random', prob: 100, valA: CFG.WORLD_TREE_SINGLE_HEAL[0], valB: CFG.WORLD_TREE_SINGLE_HEAL[1], valC: 0, _builtin: 'wt_single_heal' },
+        // 連加（≥2）：傷害再 +2（與單加合計 +5）；回血檔位升級為 4~8（取代單加 3~6）
+        { operator: '+', minCount: 2, type: 'add_flat_dmg', prob: 100, valA: (CFG.WORLD_TREE_MULTI_ADD - CFG.WORLD_TREE_SINGLE_ADD), valB: 0, valC: 0, _builtin: 'wt_multi_add' },
+        { operator: '+', minCount: 2, type: 'heal_random', prob: 100, valA: CFG.WORLD_TREE_MULTI_HEAL[0], valB: CFG.WORLD_TREE_MULTI_HEAL[1], valC: 0, _builtin: 'wt_multi_heal' },
+        // 回復翻倍：40% + 每強化 +1 加 4%，上限 100%
+        { operator: 'none', minCount: 0, type: 'heal_mult', prob: CFG.WORLD_TREE_DOUBLE_BASE, valA: CFG.WORLD_TREE_DOUBLE_MULT, valB: CFG.WORLD_TREE_DOUBLE_PER_LV, valC: CFG.WORLD_TREE_DOUBLE_CAP, _builtin: 'wt_double' },
+        // 溢出回復轉傷：預設 1:1
+        { operator: 'none', minCount: 0, type: 'overflow_heal_dmg', prob: 100, valA: CFG.WORLD_TREE_OVERFLOW_MULT, valB: 0, valC: 0, _builtin: 'wt_overflow' }
+      ]
+    };
+  }
+
+  /* 取得某裝備「有效 lvData」：
+   * 非世界樹聖劍 → 原樣回傳；
+   * 世界樹聖劍 → 採「分項智慧補齊」（若管理員已先填了基礎攻擊 +8 但尚未新增第 9/10 號特效，
+   * 自動補齊缺漏項目，同時對後台已明確設定之項目 100% 以後台為準，絕不雙軌重複觸發）。 */
+  function resolveLvData(itemName, lvData) {
+    var raw = (lvData && typeof lvData === 'object') ? lvData : {};
+    if (!isWorldTreeName(itemName)) {
+      return { lvData: raw, source: hasEffectiveBackendConfig(raw) ? 'backend' : 'none' };
+    }
+    var builtin = worldTreeBuiltinLvData();
+    var rawBs = (raw.baseStats && typeof raw.baseStats === 'object') ? raw.baseStats : {};
+    var hasBackendAtk = num(rawBs.atkBonus, 0) > 0;
+    var mergedBs = {
+      hpBonus: num(rawBs.hpBonus, 0),
+      atkBonus: hasBackendAtk ? num(rawBs.atkBonus, 0) : builtin.baseStats.atkBonus,
+      resistProb: num(rawBs.resistProb, 0)
+    };
+    var rawEffs = Array.isArray(raw.specialEffects) ? raw.specialEffects : [];
+    var hasType = {};
+    for (var i = 0; i < rawEffs.length; i++) {
+      if (rawEffs[i] && rawEffs[i].type) hasType[rawEffs[i].type] = true;
+    }
+    var mergedEffs = rawEffs.slice();
+    var usedBuiltin = !hasBackendAtk;
+    for (var j = 0; j < builtin.specialEffects.length; j++) {
+      var be = builtin.specialEffects[j];
+      if (!hasType[be.type]) {
+        mergedEffs.push(be);
+        usedBuiltin = true;
+      }
+    }
+    var anyBackend = hasBackendAtk || !!(hasType.add_flat_dmg || hasType.heal_random || hasType.heal_mult || hasType.overflow_heal_dmg);
+    return {
+      lvData: Object.assign({}, raw, {
+        baseStats: mergedBs,
+        entryItems: Array.isArray(raw.entryItems) ? raw.entryItems : [],
+        specialEffects: mergedEffs
+      }),
+      source: (anyBackend && !usedBuiltin) ? 'backend' : (anyBackend ? 'hybrid' : 'builtin')
+    };
+  }
+
+  /* ---------- 4. heal_random：同符號多檔位只取最高達成門檻 ---------- */
+  /* entries: [{ entityKey, operator, minCount, valA, valB, prob, ... }]
+   * 同一 entityKey（同一件裝備）+ 同一 operator（非 none）的 heal_random，
+   * 只保留「達成門檻中 minCount 最大者」。不同裝備或不同符號之間照常累加。 */
+  function dedupeHealTiers(entries, counts) {
+    var best = {};
+    var passthrough = [];
+    entries.forEach(function (e) {
+      if (!conditionMet(e, counts)) return;
+      if (e.operator === 'none') { passthrough.push(e); return; }
+      // 去重分組鍵 = 來源裝備 + 效果類型 + 條件符號（傷害檔與回血檔各自獨立，互不誤殺）
+      var key = e.entityKey + '|' + e.type + '|' + e.operator;
+      var cur = best[key];
+      if (!cur || Number(e.minCount || 0) > Number(cur.minCount || 0)) best[key] = e;
+    });
+    return passthrough.concat(Object.keys(best).map(function (k) { return best[k]; }));
+  }
+
+  /* ---------- 5. 回復翻倍 / 溢出轉傷 ---------- */
+  /* 回復翻倍：觸發則回復量 × mult。 */
+  function rollHealMultiplier(effect, enhanceLv, rng) {
+    var r = (typeof rng === 'function') ? rng : Math.random;
+    var mult = num(effect.valA, 2);
+    if (mult <= 1) mult = 2; // 未填或 ≤1 預設 ×2
+    var prob = effectiveProb(effect.prob, enhanceLv, effect.valB, effect.valC);
+    var triggered = (r() * 100) < prob;
+    return { triggered: triggered, mult: triggered ? mult : 1, prob: prob };
+  }
+
+  /* 溢出轉傷：溢出量 = max(0, 原血量 + 總回復量 − 最大血量)。
+   * 滿血時 原血量=最大血量，溢出=全額回復量。
+   * 轉傷 = round(溢出 × 倍率)；倍率未填或 0 則 1:1。 */
+  function calcOverflowToDamage(curHp, maxHp, totalHeal, multRaw) {
+    var hp = num(curHp, 100);
+    var mx = Math.max(1, num(maxHp, 100));
+    var heal = Math.max(0, Math.round(num(totalHeal, 0)));
+    var mult = num(multRaw, 0);
+    if (mult <= 0) mult = CFG.WORLD_TREE_OVERFLOW_MULT;
+    var finalHp = Math.min(mx, hp + heal);
+    var actualHeal = Math.max(0, finalHp - hp);
+    var overflowHeal = Math.max(0, (hp + heal) - mx);
+    var overflowDmg = Math.round(overflowHeal * mult);
+    return {
+      curHp: hp, maxHp: mx, totalHeal: heal, finalHp: finalHp,
+      actualHeal: actualHeal, overflowHeal: overflowHeal,
+      overflowMult: mult, overflowDmg: overflowDmg
+    };
+  }
+
+  /* ---------- 6. 烈焰熔爐強化繼承 ---------- */
+  /* 配方產物是否可繼承強化：產物為武器(isEnhanceable)或防具(isRefineable)，
+   * 且材料中含同類型已強化裝備。回傳應繼承之等級（取最高，封頂 +15）。 */
+  function inheritedEnhanceLevel(materials) {
+    var lv = 0;
+    (materials || []).forEach(function (m) {
+      if (!m || !m.enhanced) return;
+      lv = Math.max(lv, Math.floor(num(m.level, 0)));
+    });
+    return clamp(lv, 0, CFG.ENHANCE_MAX_LV);
+  }
+
+  /* 產物寫入規劃：回傳「應新增之 uuid 強化紀錄」或「應加回一般 +0 庫存」，互斥。 */
+  function planCraftOutput(targetIsEnhanceable, targetIsRefineable, lvInherit) {
+    var canInherit = !!(targetIsEnhanceable || targetIsRefineable);
+    if (canInherit && lvInherit >= 1) {
+      return { kind: 'enhanced', level: lvInherit, addPlainInventory: 0 };
+    }
+    return { kind: 'plain', level: 0, addPlainInventory: 1 };
+  }
+
+  /* 主手武器互斥：isEnhanceable 或 劍類主手武器名稱 → 視為主手武器群 */
+  var MAIN_HAND_KEYWORDS = ['冒險者之劍', '世界樹聖劍'];
+  function isMainHandWeaponName(name, isEnhanceable) {
+    if (isEnhanceable) return true;
+    var n = String(name || '');
+    for (var i = 0; i < MAIN_HAND_KEYWORDS.length; i++) {
+      if (n.indexOf(MAIN_HAND_KEYWORDS[i]) !== -1) return true;
+    }
+    return false;
+  }
+
+  /* 烈焰熔爐材料精準匹配：
+   * 配方要求的是「基礎通用冒險者之劍」→ 允許同級劍變體替換；
+   * 配方指定特定劍種（翠綠／森之／炎之…）→ 只允許該劍種。 */
+  var GENERIC_SWORD = '冒險者之劍';
+  function isGenericSwordRequirement(reqName) {
+    var n = String(reqName || '').replace(/\s*(LV|Lv|lv)\.?\s*\d+/g, '').trim();
+    return n === GENERIC_SWORD || n === ('基礎' + GENERIC_SWORD);
+  }
+  function stripLvTag(s) { return String(s || '').replace(/\s*(LV|Lv|lv)\.?\s*\d+/g, '').replace(/\s*\(\+\d+\)\s*$/, '').replace(/^\[[^\]]*\]\s*/, '').trim(); }
+  function matchesMaterial(reqName, candidateName) {
+    var req = stripLvTag(reqName);
+    var cand = stripLvTag(candidateName);
+    if (req === cand) return true;
+    if (req.indexOf(GENERIC_SWORD) !== -1 && isGenericSwordRequirement(req)) {
+      // 通用劍：候選須為冒險者之劍系列（允許屬性劍變體替換）
+      return cand.indexOf(GENERIC_SWORD) !== -1;
+    }
+    return false; // 指定劍種：精準相等
+  }
+
+  root.V4_9_6_2_3 = {
+    CFG: CFG,
+    countOps: countOps,
+    conditionMet: conditionMet,
+    effectiveProb: effectiveProb,
+    hasEffectiveBackendConfig: hasEffectiveBackendConfig,
+    isWorldTreeName: isWorldTreeName,
+    worldTreeBuiltinLvData: worldTreeBuiltinLvData,
+    resolveLvData: resolveLvData,
+    dedupeHealTiers: dedupeHealTiers,
+    rollHealMultiplier: rollHealMultiplier,
+    calcOverflowToDamage: calcOverflowToDamage,
+    inheritedEnhanceLevel: inheritedEnhanceLevel,
+    planCraftOutput: planCraftOutput,
+    isMainHandWeaponName: isMainHandWeaponName,
+    isGenericSwordRequirement: isGenericSwordRequirement,
+    matchesMaterial: matchesMaterial,
+    randInt: randInt
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script id="adv-star">
 /* ===== [v4.9.6.0.10] 星隕結算純函式（無 DOM/DB 依賴）===== */
@@ -3462,7 +3740,7 @@ window.ADV_KNIGHT_UI = { runCombo: runCombo, show: show, castFx: castFx, comboRe
    var popX = clamp(tx, 128, vw - 128);
    var popY = clamp(monR ? (monR.bottom + 16) : (ty + 46), 64, vh - 68);
    var popBadge = mk('position:fixed;left:' + popX + 'px;top:' + popY + 'px;transform:translate(-50%,8px) scale(.68);opacity:0;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;padding:6px 14px;border-radius:9999px;background:rgba(8,18,24,.96);border:2px solid #6ee7b7;box-shadow:0 6px 22px rgba(0,0,0,.90),0 0 20px rgba(16,185,129,.88);font-weight:900;font-size:clamp(14px,3.6vw,21px);color:#ffffff;text-shadow:0 2px 4px rgba(0,0,0,.95)',
-    '<span style="width:28px;height:28px;border-radius:50%;background:rgba(2,6,23,.94);border:1.5px solid #fcd34d;padding:2px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0"><img src="' + ART.lifeEcho + '" style="width:100%;height:100%;object-fit:contain;border-radius:50%"></span><span>生命迴響 <b style="color:#fef08a">−' + dmg + '</b> <span style="font-size:0.72em;color:#a7f3d0">(溢出' + overflowHeal + '×' + mult + ')</span></span>');
+    '<span style="width:28px;height:28px;border-radius:50%;background:rgba(2,6,23,.94);border:1.5px solid #fcd34d;padding:2px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0"><img src="' + ART.lifeEcho + '" style="width:100%;height:100%;object-fit:contain;border-radius:50%"></span><span>' + (res && res.sourceName ? res.sourceName : '生命迴響') + ' <b style="color:#fef08a">−' + dmg + '</b> <span style="font-size:0.72em;color:#a7f3d0">(溢出' + overflowHeal + '×' + mult + ')</span></span>');
    L.appendChild(popBadge);
 
    await play(popBadge, [
@@ -5130,7 +5408,7 @@ window.ADV_KNIGHT_UI = { runCombo: runCombo, show: show, castFx: castFx, comboRe
     <div class="w-full px-4 py-8">
         <!-- [修改] 加上 id="main-title-area" 以便聊天室開啟時將其隱藏 -->
         <div id="main-title-area" class="text-center mb-6 relative transition-all duration-300">
-            <h1 class="text-3xl md:text-5xl font-black text-amber-800 mb-2 drop-shadow-sm tracking-wide">🏺 神殿試煉 v4.9.6.2.2 - 冒險模式</h1>
+            <h1 class="text-3xl md:text-5xl font-black text-amber-800 mb-2 drop-shadow-sm tracking-wide">🏺 神殿試煉 v4.9.6.2.3 - 冒險模式</h1>
             <!-- 公告跑馬燈開始 -->
             <div class="marquee-container mt-1">
                 <div id="lobby-marquee-content" class="marquee-content">連線版 - 古埃及數學試煉 (資料讀取中...)</div>
@@ -10378,6 +10656,7 @@ const app = {
 
                 let shuffledPool = app.shuffle([...pool]); // 打亂當階裝備池
                 let chosenSeries = []; // 避免抽到兩把劍
+                let hasMainHand = false; // [v4.9.6.2.3] 主手互斥：傭兵至多一把主手武器（冒險者之劍／世界樹聖劍／可強化武器）
                 
                 for (let i = 0; i < shuffledPool.length && Object.keys(equips).length - 1 < equipCount; i++) {
                     const candidate = shuffledPool[i];
@@ -10385,11 +10664,14 @@ const app = {
                     if (candidate.item.name.includes('職業書') || candidate.item.name.includes('寵物蛋')) continue;
                     
                     const seriesName = app.getSeriesName(candidate.item.name);
-                    if (!chosenSeries.includes(seriesName)) {
-                        chosenSeries.push(seriesName);
-                        const slot = availableSlots.pop();
-                        equips[slot] = candidate.idx;
-                    }
+                    if (chosenSeries.includes(seriesName)) continue;
+                    // [v4.9.6.2.3] 主手互斥檢查（與玩家裝備路徑一致）：已有主手武器時，不再抽取第二把主手武器（冒險者之劍／世界樹聖劍／可強化武器）
+                    const isMainHand = window.V4_9_6_2_3.isMainHandWeaponName(candidate.item.name, !!candidate.item.isEnhanceable);
+                    if (isMainHand && hasMainHand) continue;
+                    chosenSeries.push(seriesName);
+                    if (isMainHand) hasMainHand = true;
+                    const slot = availableSlots.pop();
+                    equips[slot] = candidate.idx;
                 }
 
                 // 🛑 【修復核心】：解析傭兵裝備給予的補給道具，並與後台設定的基本藥水合併
@@ -12549,6 +12831,20 @@ const app = {
         },
 
         // 🛑 【修復核心】：新增裝備參數化渲染與更新函式 (嚴格無空白節點，支援道具圖示與8大動態效果)
+        // [v4.9.6.2.3] 戰鬥特效欄位說明：依效果類型顯示數A／數B／數C 的實際用途（黑市與寵物共用）
+        effFieldHint: (type) => {
+            const d = { prob: '發動率(%)', probTitle: '此效果的基礎發動率(%)。強化加成會疊加在此基礎上，並受「數C 上限」限制', a: '數A', aTitle: '', b: '數B', bTitle: '', c: '數C', cTitle: '', note: '請依效果類型設定數值' };
+            const m = {
+                heal_random: { a: '數A 回復下限', aTitle: '隨機回復量的最低值；填負數 = 獻祭自傷（扣血）', b: '數B 回復上限', bTitle: '隨機回復量的最高值（與數A 之間隨機取整數）', c: '數C（不使用）', cTitle: '此效果不使用數C', note: '攻擊成功時隨機回復 數A～數B 點生命（同裝備同符號只取最高門檻）' },
+                add_flat_dmg: { a: '數A 額外傷害', aTitle: '單次攻擊額外增加的傷害值', b: '數B（不使用）', bTitle: '此效果不使用數B', c: '數C（不使用）', cTitle: '此效果不使用數C', note: '單次攻擊額外增加 數A 點傷害' },
+                heal_mult: { a: '數A 回復倍率(×)', aTitle: '回復量乘以此倍率（例：2 = 翻倍，1.5 = ×1.5）；未填或 ≤1 預設 ×2', b: '數B 強化加成(%/級)', bTitle: '每強化 +1 額外提高的發動率(%)（例：4 = 強化+5 時 +20%）', c: '數C 觸發率上限(%)', cTitle: '加成後發動率的最高值(%)；未填或 0 預設 100%', note: '觸發時回復量 × 數A；發動率 = 基礎發動率 + 強化等級 × 數B，上限 數C（強化等級來自強化裝備，寵物恆為 +0）' },
+                overflow_heal_dmg: { a: '數A 轉傷倍率(×)', aTitle: '溢出回復量（超過最大血量的部分）× 此倍率 = 攻擊傷害；未填或 0 預設 1:1', b: '數B 強化加成(%/級)', bTitle: '每強化 +1 額外提高的發動率(%)（例：4 = 強化+5 時 +20%）', c: '數C 觸發率上限(%)', cTitle: '加成後發動率的最高值(%)；未填或 0 預設 100%', note: '溢出回復量 × 數A 轉為攻擊傷害（同一份溢出只轉一次）；發動率 = 基礎發動率 + 強化等級 × 數B，上限 數C' },
+                buff_atk_turns: { a: '數A 攻擊力+', aTitle: '攻擊力提升數值', b: '數B 持續回合', bTitle: '增益持續回合數', c: '數C（不使用）', cTitle: '此效果不使用數C', note: '攻擊力 +數A，持續數B 回合' },
+                crit_multiplier: { a: '數A 暴擊倍數(×)', aTitle: '單次攻擊暴擊時的傷害倍數', b: '數B（不使用）', bTitle: '此效果不使用數B', c: '數C（不使用）', cTitle: '此效果不使用數C', note: '暴擊時傷害 ×數A' },
+                stack_atk: { a: '數A 首次固化值', aTitle: '首次固化時永久增加的攻擊力', b: '數B 後續每次增加', bTitle: '之後每次固化增加的攻擊力', c: '數C 上限', cTitle: '永久攻擊力加成的上限；未填時以數B 為上限', note: '首次固化 +數A，之後每次 +數B，累計上限 數C' }
+            };
+            const r = Object.assign({}, d, m[type] || {}); if (type === 'heal_mult' || type === 'overflow_heal_dmg') { r.probTitle = '基礎發動率(%)。強化每級加成會疊加其上，並受「數C 上限」限制（未填預設 100%）'; } else { r.probTitle = '此效果的發動率(%)'; } return r;
+        },
         renderBmDynamicParams: (idx, lv) => {
             const item = app.state.tempBlackMarketList[idx];
             if (!item || !item.levelData || !item.levelData[lv]) return;
@@ -12571,7 +12867,7 @@ const app = {
                 {id:'heal_random', name:'1.攻擊成功隨機回復'}, {id:'crit_multiplier', name:'2.單次攻擊暴擊倍數'},
                 {id:'debuff_atk', name:'3.降低怪物攻擊力'}, {id:'stack_atk', name:'4.固化攻擊力(深淵)'},
                 {id:'gold_multiplier', name:'5.擊倒掉落金錢倍率'}, {id:'rule_protect', name:'6.減少法則禁制傷害'},
-                {id:'buff_atk_turns', name:'7.增加攻擊力回合(爆炎)'}, {id:'add_flat_dmg', name:'8.單次攻擊增加數值'}
+                {id:'buff_atk_turns', name:'7.增加攻擊力回合(爆炎)'}, {id:'add_flat_dmg', name:'8.單次攻擊增加數值'}, {id:'heal_mult', name:'9.回復力翻倍(×倍率)'}, {id:'overflow_heal_dmg', name:'10.多餘回復力轉化攻擊(溢出轉傷)'}
             ];
 
             let html = '';
@@ -12598,13 +12894,13 @@ const app = {
             // 戰鬥特殊效果
             html += `<div class="bg-purple-50 p-2 rounded-lg border border-purple-200"><div class="flex justify-between items-center mb-1"><span class="text-xs font-bold text-purple-800">✨ 戰鬥特殊效果</span><button onclick="app.addBmSpecialEffect(${idx}, ${lv})" class="text-[0.6rem] bg-purple-200 text-purple-800 px-1.5 rounded font-bold hover:bg-purple-300 transition-colors">+ 新增</button></div>`;
             if (data.specialEffects.length === 0) html += `<div class="text-[0.65rem] text-purple-600/70 text-center py-1">無額外戰鬥特效</div>`;
-            data.specialEffects.forEach((se, sIdx) => {
+            data.specialEffects.forEach((se, sIdx) => { const _hint = app.effFieldHint(se.type);
                 let typeOpts = '<option value="">--選擇效果類型--</option>';
                 effectTypes.forEach(et => { typeOpts += `<option value="${et.id}" ${se.type === et.id ? 'selected' : ''}>${et.name}</option>`; });
                 let opOpts = `<option value="none" ${se.operator === 'none' ? 'selected' : ''}>無(被動)</option><option value="+" ${se.operator === '+' ? 'selected' : ''}>加法 (+)</option><option value="-" ${se.operator === '-' ? 'selected' : ''}>減法 (-)</option><option value="×" ${se.operator === '×' ? 'selected' : ''}>乘法 (×)</option><option value="÷" ${se.operator === '÷' ? 'selected' : ''}>除法 (÷)</option>`;
                 
                 // 🛑 【修復核心】：增加 數值C(上限) 欄位，並將排版改為 grid-cols-4，確保可以設定「首發/疊加/上限」三個維度
-                html += `<div class="bg-white p-1.5 border border-purple-200 rounded mb-1.5 relative shadow-sm"><button onclick="app.removeBmSpecialEffect(${idx}, ${lv}, ${sIdx})" class="absolute top-0 right-1 text-red-500 font-bold hover:scale-125 transition-transform z-10">×</button><div class="grid grid-cols-2 gap-1 pr-4 mb-1"><div class="flex items-center gap-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">條件符號</span><select onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'operator', this.value)" class="w-full text-[0.65rem] border rounded p-0.5 font-bold outline-none cursor-pointer bg-slate-50">${opOpts}</select></div><div class="flex items-center gap-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">最少數量</span><input type="number" value="${se.minCount}" onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'minCount', this.value)" class="w-full border rounded text-[0.65rem] text-center font-bold py-0.5 outline-none bg-slate-50"></div></div><div class="flex items-center gap-1 mb-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">效果類型</span><select onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'type', this.value)" class="flex-1 text-[0.65rem] border rounded p-0.5 font-bold outline-none cursor-pointer bg-purple-50 text-purple-900">${typeOpts}</select></div><div class="grid grid-cols-4 gap-1"><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center">發動率(%)</label><input type="number" value="${se.prob}" onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'prob', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="首次固化增加的數值">數A(首發 / 基礎值)</label><input type="number" step="0.1" value="${se.valA}" onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'valA', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-blue-600 py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="後續疊加的數值">數B(疊加 / 回合數)</label><input type="number" step="0.1" value="${se.valB}" onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'valB', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-red-600 py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="疊加的最高上限">數C(上限)</label><input type="number" step="0.1" value="${se.valC || 0}" onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'valC', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-purple-600 py-0.5 outline-none"></div></div></div>`;
+                html += `<div class="bg-white p-1.5 border border-purple-200 rounded mb-1.5 relative shadow-sm"><button onclick="app.removeBmSpecialEffect(${idx}, ${lv}, ${sIdx})" class="absolute top-0 right-1 text-red-500 font-bold hover:scale-125 transition-transform z-10">×</button><div class="grid grid-cols-2 gap-1 pr-4 mb-1"><div class="flex items-center gap-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">條件符號</span><select onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'operator', this.value)" class="w-full text-[0.65rem] border rounded p-0.5 font-bold outline-none cursor-pointer bg-slate-50">${opOpts}</select></div><div class="flex items-center gap-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">最少數量</span><input type="number" value="${se.minCount}" onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'minCount', this.value)" class="w-full border rounded text-[0.65rem] text-center font-bold py-0.5 outline-none bg-slate-50"></div></div><div class="flex items-center gap-1 mb-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">效果類型</span><select onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'type', this.value)" class="flex-1 text-[0.65rem] border rounded p-0.5 font-bold outline-none cursor-pointer bg-purple-50 text-purple-900">${typeOpts}</select></div><div class="text-[0.6rem] text-purple-700 bg-purple-50 rounded px-1 py-0.5 mb-1 leading-tight">📌 ${_hint.note}</div><div class="grid grid-cols-4 gap-1"><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="${_hint.probTitle}">${_hint.prob}</label><input type="number" value="${se.prob}" onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'prob', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="${_hint.aTitle}">${_hint.a}</label><input type="number" step="0.1" value="${se.valA}" onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'valA', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-blue-600 py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="${_hint.bTitle}">${_hint.b}</label><input type="number" step="0.1" value="${se.valB}" onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'valB', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-red-600 py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="${_hint.cTitle}">${_hint.c}</label><input type="number" step="0.1" value="${se.valC || 0}" onchange="app.updateBmSpecialEffect(${idx}, ${lv}, ${sIdx}, 'valC', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-purple-600 py-0.5 outline-none"></div></div></div>`;
             });
             html += `</div>`;
             
@@ -12658,6 +12954,7 @@ const app = {
                 // 🛑 【修復核心】：增加 valC，讓系統可以存檔第三個維度的數值
                 else if (['valA', 'valB', 'valC'].includes(field)) item.levelData[lv].specialEffects[arrIdx][field] = parseFloat(val) || 0;
                 else item.levelData[lv].specialEffects[arrIdx][field] = val;
+                if (field === 'type') app.renderBmDynamicParams(idx, lv);
             }
         },
         removeBmSpecialEffect: (idx, lv, arrIdx) => {
@@ -12996,7 +13293,7 @@ const app = {
                 {id:'heal_random', name:'1.攻擊成功隨機回復'}, {id:'crit_multiplier', name:'2.單次攻擊暴擊倍數'},
                 {id:'debuff_atk', name:'3.降低怪物攻擊力'}, {id:'stack_atk', name:'4.固化攻擊力(深淵)'},
                 {id:'gold_multiplier', name:'5.擊倒掉落金錢倍率'}, {id:'rule_protect', name:'6.減少法則禁制傷害'},
-                {id:'buff_atk_turns', name:'7.增加攻擊力回合(爆炎)'}, {id:'add_flat_dmg', name:'8.單次攻擊增加數值'}
+                {id:'buff_atk_turns', name:'7.增加攻擊力回合(爆炎)'}, {id:'add_flat_dmg', name:'8.單次攻擊增加數值'}, {id:'heal_mult', name:'9.回復力翻倍(×倍率)'}, {id:'overflow_heal_dmg', name:'10.多餘回復力轉化攻擊(溢出轉傷)'}
             ];
 
             let html = '';
@@ -13021,12 +13318,12 @@ const app = {
             // 戰鬥特殊效果
             html += `<div class="bg-purple-50 p-2 rounded-lg border border-purple-200"><div class="flex justify-between items-center mb-1"><span class="text-xs font-bold text-purple-800">✨ 被動：戰鬥附加效果</span><button onclick="app.addPetSpecialEffect(${fIdx}, ${mIdx})" class="text-[0.6rem] bg-purple-200 text-purple-800 px-1.5 rounded font-bold hover:bg-purple-300 transition-colors">+ 新增</button></div>`;
             if (form.specialEffects.length === 0) html += `<div class="text-[0.65rem] text-purple-600/70 text-center py-1">無額外戰鬥特效</div>`;
-            form.specialEffects.forEach((se, sIdx) => {
+            form.specialEffects.forEach((se, sIdx) => { const _hint = app.effFieldHint(se.type);
                 let typeOpts = '<option value="">--選擇效果類型--</option>';
                 effectTypes.forEach(et => { typeOpts += `<option value="${et.id}" ${se.type === et.id ? 'selected' : ''}>${et.name}</option>`; });
                 let opOpts = `<option value="none" ${se.operator === 'none' ? 'selected' : ''}>無(被動)</option><option value="+" ${se.operator === '+' ? 'selected' : ''}>加法 (+)</option><option value="-" ${se.operator === '-' ? 'selected' : ''}>減法 (-)</option><option value="×" ${se.operator === '×' ? 'selected' : ''}>乘法 (×)</option><option value="÷" ${se.operator === '÷' ? 'selected' : ''}>除法 (÷)</option>`;
                 
-                html += `<div class="bg-white p-1.5 border border-purple-200 rounded mb-1.5 relative shadow-sm"><button onclick="app.removePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx})" class="absolute top-0 right-1 text-red-500 font-bold hover:scale-125 transition-transform z-10">×</button><div class="grid grid-cols-2 gap-1 pr-4 mb-1"><div class="flex items-center gap-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">條件符號</span><select onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'operator', this.value)" class="w-full text-[0.65rem] border rounded p-0.5 font-bold outline-none cursor-pointer bg-slate-50">${opOpts}</select></div><div class="flex items-center gap-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">最少數量</span><input type="number" value="${se.minCount}" onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'minCount', this.value)" class="w-full border rounded text-[0.65rem] text-center font-bold py-0.5 outline-none bg-slate-50"></div></div><div class="flex items-center gap-1 mb-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">效果類型</span><select onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'type', this.value)" class="flex-1 text-[0.65rem] border rounded p-0.5 font-bold outline-none cursor-pointer bg-purple-50 text-purple-900">${typeOpts}</select></div><div class="grid grid-cols-4 gap-1"><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center">發動率(%)</label><input type="number" value="${se.prob}" onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'prob', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="首次固化增加的數值">數A(基礎值)</label><input type="number" step="0.1" value="${se.valA}" onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'valA', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-blue-600 py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="後續疊加的數值">數B(疊加/回合)</label><input type="number" step="0.1" value="${se.valB}" onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'valB', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-red-600 py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="疊加的最高上限">數C(上限)</label><input type="number" step="0.1" value="${se.valC || 0}" onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'valC', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-purple-600 py-0.5 outline-none"></div></div></div>`;
+                html += `<div class="bg-white p-1.5 border border-purple-200 rounded mb-1.5 relative shadow-sm"><button onclick="app.removePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx})" class="absolute top-0 right-1 text-red-500 font-bold hover:scale-125 transition-transform z-10">×</button><div class="grid grid-cols-2 gap-1 pr-4 mb-1"><div class="flex items-center gap-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">條件符號</span><select onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'operator', this.value)" class="w-full text-[0.65rem] border rounded p-0.5 font-bold outline-none cursor-pointer bg-slate-50">${opOpts}</select></div><div class="flex items-center gap-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">最少數量</span><input type="number" value="${se.minCount}" onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'minCount', this.value)" class="w-full border rounded text-[0.65rem] text-center font-bold py-0.5 outline-none bg-slate-50"></div></div><div class="flex items-center gap-1 mb-1"><span class="text-[0.6rem] text-slate-500 whitespace-nowrap">效果類型</span><select onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'type', this.value)" class="flex-1 text-[0.65rem] border rounded p-0.5 font-bold outline-none cursor-pointer bg-purple-50 text-purple-900">${typeOpts}</select></div><div class="text-[0.6rem] text-purple-700 bg-purple-50 rounded px-1 py-0.5 mb-1 leading-tight">📌 ${_hint.note}</div><div class="grid grid-cols-4 gap-1"><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="${_hint.probTitle}">${_hint.prob}</label><input type="number" value="${se.prob}" onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'prob', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="${_hint.aTitle}">${_hint.a}</label><input type="number" step="0.1" value="${se.valA}" onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'valA', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-blue-600 py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="${_hint.bTitle}">${_hint.b}</label><input type="number" step="0.1" value="${se.valB}" onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'valB', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-red-600 py-0.5 outline-none"></div><div class="flex flex-col"><label class="text-[0.55rem] text-slate-500 text-center" title="${_hint.cTitle}">${_hint.c}</label><input type="number" step="0.1" value="${se.valC || 0}" onchange="app.updatePetSpecialEffect(${fIdx}, ${mIdx}, ${sIdx}, 'valC', this.value)" class="border rounded px-1 text-[0.65rem] text-center font-bold text-purple-600 py-0.5 outline-none"></div></div></div>`;
             });
             html += `</div>`;
             
@@ -13075,6 +13372,7 @@ const app = {
                 if (['minCount', 'prob'].includes(field)) form.specialEffects[sIdx][field] = parseInt(val) || 0;
                 else if (['valA', 'valB', 'valC'].includes(field)) form.specialEffects[sIdx][field] = parseFloat(val) || 0;
                 else form.specialEffects[sIdx][field] = val;
+                if (field === 'type') app.renderPetDynamicParams(fIdx, mIdx);
             }
         },
         removePetSpecialEffect: (fIdx, mIdx, sIdx) => {
@@ -20557,6 +20855,11 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                     const countDivInFormula = (formula.match(/÷/g) || []).length;
                     
                     let ddHealAmt = 0;
+                    // [v4.9.6.2.3] 回血候選池：先收集、去重後再累加（同裝備同符號只取最高達成門檻）
+                    let __healCands = [];
+                    // [v4.9.6.2.3] 回復翻倍／溢出轉傷 收集池
+                    let __healMultEff = [];
+                    let __overflowEff = [];
                     let ddHealDetails = []; // 🛑 【修復核心】：改為儲存物件陣列，記錄各自獨立的回血數值
                     let ddSacrificeAmt = 0; // 🛑 【新增】：獻祭(自殘)總量
                     let ddSacrificeDetails = []; // 🛑 【新增】：獻祭(自殘)明細
@@ -20591,6 +20894,15 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                     let echoHandled = false;
                     let echoCalcInfo = null;
                     let echoLogMeta = null;
+                    let __genericOverflowInfo = null;
+                    // [v4.9.6.2.3 修復] 提昇跨 if(points>0) 區塊共用之回血、翻倍與溢出轉傷變數至 submitAnswer 外層作用域，徹底杜絕 ReferenceError
+                    let totalHealAmt = 0;
+                    let healDetails = [];
+                    let __healMultApplied = 1;
+                    let __healMultSource = '';
+                    let __healMultProb = 0;
+                    let __overflowMult = 0;
+                    let __overflowSource = '';
 
                     // 🛑 【修復核心】：提前計算寵物的攻擊與被動技能（與裝備同步）
                     const myEquippedPet = myPlayerData?.equipped?.[7];
@@ -20677,6 +20989,9 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                             // 🛑 【修復核心】：整合裝備與寵物，提取通用的 specialEffects 陣列與名稱
                             let specialEffectsArray = [];
                             let entityName = '';
+                            // [v4.9.6.2.3] 本件裝備之強化等級（uuid_ 裝備才有；寵物與一般 +0 為 0），每件獨立重設防汙染
+                            var __curEnhanceLv = 0;
+                            if (String(eqId).startsWith('uuid_')) __curEnhanceLv = Math.max(0, Math.min(15, Number(myPlayerData.enhancedEquips?.[eqId]?.level) || 0));
 
                             if (String(eqId).startsWith('pet_')) {
                                 const petIdx = eqId.replace('pet_', '');
@@ -20695,7 +21010,8 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                                 const item = globalList[itemId];
                                 if (item) {
                                     const lv = item.currentEditLv || 1;
-                                    const lvData = item.levelData?.[lv] || {};
+                                    // [v4.9.6.2.3] 有效 lvData（世界樹內建 fallback）
+                                    const lvData = window.V4_9_6_2_3.resolveLvData(item.name, item.levelData?.[lv] || {}).lvData;
                                     if (lvData.specialEffects) {
                                         specialEffectsArray = lvData.specialEffects;
                                         entityName = item.name;
@@ -20713,20 +21029,20 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                                     else if (effect.operator === '×' && countMulInFormula >= reqMinCount) conditionMet = true;
                                     else if (effect.operator === '÷' && countDivInFormula >= reqMinCount) conditionMet = true;
 
-                                    if (conditionMet && (Math.random() * 100 < (Number(effect.prob) || 100))) {
+                                    // [v4.9.6.2.3] 回復翻倍／溢出轉傷自行擲骰（含強化加成與上限），外層不再先以基礎發動率擲骰，避免雙重判定
+                                    if (conditionMet && (effect.type === 'heal_mult' || effect.type === 'overflow_heal_dmg' || (Math.random() * 100 < (Number(effect.prob) || 100)))) {
                                         if (effect.type === 'heal_random') {
                                             const rawA = Number(effect.valA || 0);
                                             const rawB = (effect.valB !== undefined && effect.valB !== null && effect.valB !== '') ? Number(effect.valB) : rawA;
                                             const loHeal = Math.min(rawA, rawB), hiHeal = Math.max(rawA, rawB);
-                                            const healVal = Math.floor(Math.random() * (hiHeal - loHeal + 1)) + loHeal;
-                                            // 🛑 【修復核心】：將正數(回血)與負數(獻祭)拆分至不同陣列與總合，避免互相抵銷
-                                            if (healVal >= 0) {
-                                                ddHealAmt += healVal;
-                                                ddHealDetails.push({ name: entityName, amount: healVal }); 
-                                            } else {
-                                                ddSacrificeAmt += Math.abs(healVal);
-                                                ddSacrificeDetails.push({ name: entityName, amount: Math.abs(healVal) }); 
-                                            }
+                                            // [v4.9.6.2.3] 改為候選池：待迴圈結束後統一去重（同裝備同符號只取最高達成門檻）再擲骰累加
+                                            __healCands.push({ entityKey: entityName, type: 'heal_random', operator: effect.operator, minCount: Number(effect.minCount || 0), valA: rawA, valB: rawB, name: entityName });
+                                        } else if (effect.type === 'heal_mult') {
+                                            // [v4.9.6.2.3] 回復力翻倍：收集（數值解析於後段依強化等級計算）
+                                            __healMultEff.push({ entityKey: entityName, name: entityName, valA: effect.valA, valB: effect.valB, valC: effect.valC, prob: effect.prob, enhanceLv: (typeof __curEnhanceLv !== 'undefined' ? __curEnhanceLv : 0) });
+                                        } else if (effect.type === 'overflow_heal_dmg') {
+                                            // [v4.9.6.2.3] 溢出回復轉傷：收集（倍率未填或 0 => 1:1）
+                                            __overflowEff.push({ entityKey: entityName, name: entityName, valA: effect.valA, prob: effect.prob, enhanceLv: (typeof __curEnhanceLv !== 'undefined' ? __curEnhanceLv : 0), perLv: effect.valB, cap: effect.valC });
                                         } else if (effect.type === 'crit_multiplier') {
                                             if ((effect.valA || 1) > ddCritMultiplier) {
                                                 ddCritMultiplier = effect.valA;
@@ -20892,8 +21208,24 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                         }
 
                        // 🛑 【修復核心】：整合舊有裝備與全新動態數據(Data-Driven) 的吸血與回復邏輯
-                        let totalHealAmt = ddHealAmt + petHealAmt; // 🛑 加上寵物的補血
-                        let healDetails = [...ddHealDetails]; // 🛑 繼承動態解析的各別回血量
+                        // [v4.9.6.2.3] 回血候選池去重 → 擲骰累加（單加／連加檔位不疊加；不同裝備照常累加）
+                        {
+                            const __cnt = window.V4_9_6_2_3.countOps(formula);
+                            const __active = window.V4_9_6_2_3.dedupeHealTiers(__healCands, __cnt);
+                            __active.forEach(function (c) {
+                                if (c.type !== 'heal_random') return;
+                                const __hv = window.V4_9_6_2_3.randInt(c.valA, c.valB);
+                                if (__hv >= 0) {
+                                    ddHealAmt += __hv;
+                                    ddHealDetails.push({ name: c.name, amount: __hv });
+                                } else {
+                                    ddSacrificeAmt += Math.abs(__hv);
+                                    ddSacrificeDetails.push({ name: c.name, amount: Math.abs(__hv) });
+                                }
+                            });
+                        }
+                        totalHealAmt = ddHealAmt + petHealAmt; // 🛑 加上寵物的補血
+                        healDetails = [...ddHealDetails]; // 🛑 繼承動態解析的各別回血量
                         if (petHealAmt > 0) {
                             healDetails.push({ name: `${petNameStr}-生命纏繞`, amount: petHealAmt });
                         }
@@ -20907,7 +21239,8 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                             if (item) {
                                 const lv = item.currentEditLv || 1;
                                 // 🛑 【修復核心】：正式宣告並提取 lvData，供後續 isNewFormat 與迴圈安全讀取
-                                const lvData = item.levelData?.[lv] || {}; 
+                                // [v4.9.6.2.3] 有效 lvData（世界樹內建 fallback；後台有效則以後台為準）
+                                const lvData = window.V4_9_6_2_3.resolveLvData(item.name, item.levelData?.[lv] || {}).lvData; 
                                 const isNewFormat = lvData.specialEffects !== undefined;
 
                             // 🌟【優化架構】：動態偵測是否有設定新版的回血技能
@@ -20958,6 +21291,45 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                             });
                         }
 
+                        // [v4.9.6.2.3] 回復力翻倍結算：逐效果擲骰（同裝備同符號只取最高倍率，不疊乘）
+                        __healMultApplied = 1;     // 本次回復實際倍率（1 = 未觸發）
+                        __healMultSource = '';     // 觸發來源名稱（供日誌／膠囊）
+                        __healMultProb = 0;        // 本次發動率（供日誌）
+                        {
+                            const __bestByKey = {};
+                            __healMultEff.forEach(function (e) {
+                                const __r = window.V4_9_6_2_3.rollHealMultiplier(e, e.enhanceLv, Math.random);
+                                if (__r.triggered && (__bestByKey[e.entityKey] === undefined || __r.mult > __bestByKey[e.entityKey].mult)) {
+                                    __bestByKey[e.entityKey] = { mult: __r.mult, name: e.name, prob: __r.prob };
+                                }
+                            });
+                            Object.keys(__bestByKey).forEach(function (k) {
+                                const b = __bestByKey[k];
+                                if (b.mult > __healMultApplied) { __healMultApplied = b.mult; __healMultSource = b.name; __healMultProb = b.prob; }
+                            });
+                            if (__healMultApplied > 1 && totalHealAmt > 0) {
+                                const __before = totalHealAmt;
+                                totalHealAmt = Math.round(totalHealAmt * __healMultApplied);
+                                healDetails = healDetails.map(function (d) { return { name: d.name, amount: Math.round(d.amount * __healMultApplied), mult: __healMultApplied, baseAmount: d.amount }; });
+                                app.addCombatLog('item', `💫 【${__healMultSource}】回復力翻倍！回復量 ${__before} ×${__healMultApplied} ＝ ${totalHealAmt}（發動率 ${Math.round(__healMultProb)}%）`);
+                            } else if (__healMultApplied > 1) {
+                                __healMultApplied = 1; // 無回復量則不顯示翻倍
+                            }
+                        }
+
+                        // [v4.9.6.2.3] 溢出轉傷倍率（取觸發者最高；未填或 0 => 1:1）。同一份溢出只轉傷一次。
+                        __overflowMult = 0;        // 0 = 未觸發（生命迴響路徑仍使用其 1.3 固定倍率）
+                        __overflowSource = '';
+                        {
+                            __overflowEff.forEach(function (e) {
+                                const __pr = window.V4_9_6_2_3.effectiveProb(e.prob, e.enhanceLv, e.perLv, e.cap);
+                                if ((Math.random() * 100) < __pr) {
+                                    const __m = Number(e.valA) > 0 ? Number(e.valA) : 1;
+                                    if (__m > __overflowMult) { __overflowMult = __m; __overflowSource = e.name; }
+                                }
+                            });
+                        }
+
                         // [v4.9.6.1.10] 聖光祭司「生命迴響」與裝備／寵物回復統一結算（先計算滿血溢出 ×2 轉傷，再結算延後的 Mode 5 法則扣血）
                         const isEchoSolveCard = isEchoCardEarly;
                         if (isEchoSolveCard) {
@@ -20969,6 +21341,13 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                             const maxHpForEcho = updates[maxHpPathEcho] !== undefined ? updates[maxHpPathEcho] : ((myPlayerData?.maxHp !== undefined) ? myPlayerData.maxHp : 100);
 
                             echoCalcInfo = ADV.calcEchoSolve(curHpForEcho, maxHpForEcho, totalHealAmt);
+                            // [v4.9.6.2.3] 與裝備溢出轉傷協同：同一份溢出只轉一次，倍率取生命迴響(1.3)與裝備轉傷倍率之較高者（不倒扣聖光祭司原有 1.3 倍率）
+                            if (__overflowMult > 0) {
+                                const __bestEchoMult = Math.max(echoCalcInfo.echoDmgMult || 1.3, __overflowMult);
+                                echoCalcInfo.echoDmgMult = __bestEchoMult;
+                                echoCalcInfo.overflowDmg = Math.round(echoCalcInfo.overflowHeal * __bestEchoMult);
+                                if (__overflowMult > ((window.ADV && ADV.PRIEST && ADV.PRIEST.echoDmgMult) || 1.3)) echoCalcInfo.overflowSource = __overflowSource;
+                            }
                             echoOverflowDmg = echoCalcInfo.overflowDmg;
                             updates[hpPathEcho] = echoCalcInfo.finalHp;
                             if (myPlayerData) myPlayerData.hp = echoCalcInfo.finalHp;
@@ -20995,6 +21374,21 @@ updates[`pyramid/${idx}/soloLockedBy`] = null; updates[`pyramid/${idx}/tripleLoc
                                 }
                             }
                         } else if (totalHealAmt > 0) {
+                            // [v4.9.6.2.3] 溢出結算先於 hp<max 判斷：滿血時全額回復皆為溢出，不可略過
+                            if (__overflowMult > 0) {
+                                const __ovHp = updates[`players/${app.state.myTeam}/${app.state.myName}/hp`] !== undefined ? updates[`players/${app.state.myTeam}/${app.state.myName}/hp`] : ((myPlayerData?.hp !== undefined) ? myPlayerData.hp : 100);
+                                const __ovMx = updates[`players/${app.state.myTeam}/${app.state.myName}/maxHp`] !== undefined ? updates[`players/${app.state.myTeam}/${app.state.myName}/maxHp`] : ((myPlayerData?.maxHp !== undefined) ? myPlayerData.maxHp : 100);
+                                const __ov = window.V4_9_6_2_3.calcOverflowToDamage(__ovHp, __ovMx, totalHealAmt, __overflowMult);
+                                echoOverflowDmg = __ov.overflowDmg;
+                                __genericOverflowInfo = __ov;
+                                if (__ov.overflowDmg > 0) {
+                                    const __fullHpTag = (__ovHp >= __ovMx) ? '（滿血全額溢出）' : `（恢復 ${__ov.actualHeal} HP，溢出 ${__ov.overflowHeal}）`;
+                                    app.addCombatLog('item', `🌀 【${__overflowSource}】多餘回復力轉化攻擊${__fullHpTag}：${__ov.overflowHeal} × ${__ov.overflowMult} ＝ +${__ov.overflowDmg} 點傷害！`);
+                                    setTimeout(() => {
+                                        app.toast(`🌿 【${__overflowSource}】${__healMultApplied > 1 ? `回復 ×${__healMultApplied} 倍！` : ''}溢出 ${__ov.overflowHeal} 點回復力轉化為 +${__ov.overflowDmg} 攻擊力！`, 1);
+                                    }, 480);
+                                }
+                            }
                             const currentHpForHeal = updates[`players/${app.state.myTeam}/${app.state.myName}/hp`] !== undefined ? updates[`players/${app.state.myTeam}/${app.state.myName}/hp`] : ((myPlayerData?.hp !== undefined) ? myPlayerData.hp : 100);
                             const maxHpForHeal = updates[`players/${app.state.myTeam}/${app.state.myName}/maxHp`] !== undefined ? updates[`players/${app.state.myTeam}/${app.state.myName}/maxHp`] : ((myPlayerData?.maxHp !== undefined) ? myPlayerData.maxHp : 100);
 
@@ -21651,8 +22045,10 @@ let echoAppliedDmg = 0;
                             echoAppliedDmg = echoOverflowDmg;
                             damage += echoAppliedDmg;
                             const __echoId = Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-                            const __echoMult = echoCalcInfo ? echoCalcInfo.echoDmgMult : ((window.ADV && ADV.PRIEST && ADV.PRIEST.echoDmgMult) || 1.3);
-                            const __echoPayload = { cardIdx: idx, overflowHeal: echoCalcInfo ? echoCalcInfo.overflowHeal : Math.round(echoAppliedDmg / __echoMult), echoDmgMult: __echoMult, overflowDmg: echoAppliedDmg, gearHeal: echoCalcInfo ? echoCalcInfo.gearHeal : 0, solver: app.state.myName };
+                            const __echoMult = echoCalcInfo ? echoCalcInfo.echoDmgMult : (__genericOverflowInfo ? __genericOverflowInfo.overflowMult : ((window.ADV && ADV.PRIEST && ADV.PRIEST.echoDmgMult) || 1.3));
+                            const __echoOvHeal = echoCalcInfo ? echoCalcInfo.overflowHeal : (__genericOverflowInfo ? __genericOverflowInfo.overflowHeal : Math.round(echoAppliedDmg / __echoMult));
+                            const __echoSrcLabel = echoCalcInfo ? (echoCalcInfo.overflowSource || undefined) : (__overflowSource || undefined);
+                            const __echoPayload = { cardIdx: idx, overflowHeal: __echoOvHeal, echoDmgMult: __echoMult, overflowDmg: echoAppliedDmg, gearHeal: echoCalcInfo ? echoCalcInfo.gearHeal : totalHealAmt, solver: app.state.myName, sourceName: __echoSrcLabel };
                             app.state.lastEchoStrikeVfxId = __echoId;
                             updates['echoStrikeVfxTrigger'] = { id: __echoId, time: Date.now(), solver: app.state.myName, res: __echoPayload };
                             const echoDelay = (__starRes || __tripleRes || __stompRes) ? 900 : 120;
@@ -21729,7 +22125,12 @@ const currentMonsterHp = app.state.gameData.activeMonster?.currentHp || 0;
                         }
 
                         if (petDamage > 0 && !__starRes && !__tripleRes && !__stompRes) logMsg += ` 🐾 ${petNameStr}${petLogText}，追加 ${petDamage} 點傷害！`;
-                        if (echoAppliedDmg > 0) { const __lm = echoCalcInfo ? echoCalcInfo.echoDmgMult : ((window.ADV && ADV.PRIEST && ADV.PRIEST.echoDmgMult) || 1.3); logMsg += ` ✨【生命迴響】溢出 ${echoCalcInfo ? echoCalcInfo.overflowHeal : Math.round(echoAppliedDmg / __lm)}×${__lm} 轉化 +${echoAppliedDmg} 點神聖傷害（總傷 ${damage} 點）！`; }
+                        if (echoAppliedDmg > 0) {
+                            const __lm = echoCalcInfo ? echoCalcInfo.echoDmgMult : (__genericOverflowInfo ? __genericOverflowInfo.overflowMult : ((window.ADV && ADV.PRIEST && ADV.PRIEST.echoDmgMult) || 1.3));
+                            const __lov = echoCalcInfo ? echoCalcInfo.overflowHeal : (__genericOverflowInfo ? __genericOverflowInfo.overflowHeal : Math.round(echoAppliedDmg / __lm));
+                            const __lsrc = echoCalcInfo ? (echoCalcInfo.overflowSource || '生命迴響') : (__overflowSource || '溢出轉攻');
+                            logMsg += ` ✨【${__lsrc}】溢出 ${__lov}×${__lm} 轉化 +${echoAppliedDmg} 點傷害（總傷 ${damage} 點）！`;
+                        }
                         if (typeof blockedDamage !== 'undefined' && blockedDamage > 0) {
                             const skillNamesStr = (typeof blockSkillNames !== 'undefined' && blockSkillNames.length > 0) ? [...new Set(blockSkillNames)].join('與') : '技能';
                             logMsg += ` (${skillNamesStr}抵擋了 ${blockedDamage} 傷)`;
@@ -24680,8 +25081,9 @@ if (newLv > oldLv) {
                     // 為了避免多重特效同時觸發時重疊，依據裝備排序給予微小延遲 (連擊感)
                     const comboDelay = index * 200; 
 
-                    // 🛑 【修復核心】：將「森之律動（發射刀氣）」與「森之冒險者之劍（藤蔓蛇啃咬）」的特效獨立分開
-                    const isNatureSword = item.name.includes('森之冒險者之劍') || item.name.includes('翠綠冒險者之劍');
+                    // 🛑 【修復核心】：將「森之律動（發射刀氣）」與「森之／翠綠／世界樹聖劍（藤蔓蛇啃咬＋聖劍進階劍氣）」的特效獨立分開
+                    const isWorldTreeSword = item.name.includes('世界樹聖劍');
+                    const isNatureSword = item.name.includes('森之冒險者之劍') || item.name.includes('翠綠冒險者之劍') || isWorldTreeSword;
                     
                     // 特效 1：森之律動 (+) -> 發射綠色刀氣
                     if (item.name.includes('森之律動') && countAdd >= 1) {
@@ -24694,10 +25096,15 @@ if (newLv > oldLv) {
                         }, comboDelay);
                     }
 
-                    // 特效 2：森之/翠綠冒險者之劍 (+) -> 觸發專屬藤蔓蛇啃咬特效
+                    // 特效 2：森之/翠綠冒險者之劍 & 世界樹聖劍 (+) -> 觸發專屬藤蔓蛇啃咬特效（世界樹聖劍連加再追加翠金劍氣）
                     if (isNatureSword && countAdd >= 1) {
                         setTimeout(() => {
                             app.triggerSnakeBiteEffect('https://class.kh.edu.tw/sites/30033/upload_file/6/%E6%A3%AE%E4%B9%8B%E5%BE%8B%E5%8B%95a3.png');
+                            if (isWorldTreeSword && countAdd >= 2) {
+                                setTimeout(() => {
+                                    app.triggerEquipmentEffect('https://class.kh.edu.tw/sites/30033/upload_file/6/%E6%A3%AE%E4%B9%8B%E5%BE%8B%E5%8B%95a2-3.png', 'rgba(250, 204, 21, 0.92)');
+                                }, 140);
+                            }
                         }, comboDelay);
                     }
                     
@@ -28014,7 +28421,9 @@ mobMusouBadge.classList.remove('hidden');
                     const item = globalList[itemId];
                     if (item) {
                         const lv = item.currentEditLv || 1;
-                        const lvData = item.levelData?.[lv] || {};
+                        // [v4.9.6.2.3] 有效 lvData：後台有效則用後台；未設後台且為世界樹聖劍則套用內建規格（嚴禁雙軌）
+                        const __rl = window.V4_9_6_2_3.resolveLvData(item.name, item.levelData?.[lv] || {});
+                        const lvData = __rl.lvData;
                         const isNewFormat = lvData.baseStats !== undefined; // 判斷是否為新版參數設定
                         let itemBonus = 0;
                         
@@ -28526,7 +28935,7 @@ mobMusouBadge.classList.remove('hidden');
                 // 🛑 【修復核心】：解析寵物的新版動態附加技能文字，並轉換成玩家易讀格式
                 let passiveHtml = '';
                 if (petState.specialEffects && petState.specialEffects.length > 0) {
-                    const effectNames = { 'heal_random': '🌿生命纏繞', 'crit_multiplier': '💥暴擊傷害', 'debuff_atk': '❄️暴風雪', 'stack_atk': '🌑深淵共鳴', 'gold_multiplier': '💰金幣掉落', 'rule_protect': '🛡️法則抗性', 'buff_atk_turns': '🔥烈焰加持', 'add_flat_dmg': '⚔️附加傷害' };
+                    const effectNames = { 'heal_random': '🌿生命纏繞', 'crit_multiplier': '💥暴擊傷害', 'debuff_atk': '❄️暴風雪', 'stack_atk': '🌑深淵共鳴', 'gold_multiplier': '💰金幣掉落', 'rule_protect': '🛡️法則抗性', 'buff_atk_turns': '🔥烈焰加持', 'add_flat_dmg': '⚔️附加傷害' , 'heal_mult': '💫回復翻倍', 'overflow_heal_dmg': '🌀溢出轉傷' };
                     let descArr = [];
                     petState.specialEffects.forEach(eff => {
                         const eName = effectNames[eff.type] || '特殊效果';
@@ -28535,7 +28944,7 @@ mobMusouBadge.classList.remove('hidden');
                         else if (eff.type === 'debuff_atk') eDesc = `降敵 ${eff.valA} 攻擊力`;
                         else if (eff.type === 'buff_atk_turns') eDesc = `攻擊力+${eff.valA} (持續 ${eff.valB} 回合)`;
                         else if (eff.type === 'stack_atk') eDesc = `永久攻擊力+${eff.valA} (上限 ${eff.valC})`;
-                        else if (eff.type === 'add_flat_dmg') eDesc = `額外造成 ${eff.valA} 傷害`;
+                        else if (eff.type === 'add_flat_dmg') eDesc = `額外造成 ${eff.valA} 傷害`; else if (eff.type === 'heal_mult') eDesc = `回復量 ×${eff.valA > 1 ? eff.valA : 2}（強化 +1 提高發動率 ${eff.valB || 0}%，上限 ${eff.valC || 100}%）`; else if (eff.type === 'overflow_heal_dmg') eDesc = `溢出回復 ×${eff.valA > 0 ? eff.valA : 1} 轉化為攻擊力（未填預設 1:1）`;
                         else eDesc = `提升戰鬥能力`;
                         // 絕對無空白節點壓縮
                         descArr.push(`<div class="text-[0.8rem] text-teal-700 font-black mt-1">💠 ${eName} &nbsp;<span class="font-normal text-teal-500">觸發率 ${eff.prob}%・${eDesc}</span></div>`);
@@ -29087,7 +29496,8 @@ mobMusouBadge.classList.remove('hidden');
 
         getSeriesName: (itemName) => {
             if (!itemName) return '';
-            if (itemName.includes('冒險者之劍')) return '冒險者之劍';
+            // [v4.9.6.2.3] 世界樹聖劍與冒險者之劍同屬主手武器群，禮包／抽卡去重視為同一系列
+            if (itemName.includes('冒險者之劍') || itemName.includes('世界樹聖劍')) return '冒險者之劍';
             if (itemName.includes('法老王的護符')) return '法老王的護符';
             if (itemName.includes('聖甲蟲徽章')) return '聖甲蟲徽章';
             if (itemName.includes('草木精華')) return '草木精華';
@@ -29405,7 +29815,7 @@ mobMusouBadge.classList.remove('hidden');
             listEl.innerHTML = html;
         },
 
-      selectCraftingRecipe: (recipeIdx) => {
+              selectCraftingRecipe: (recipeIdx) => {
             const recipes = app.state.globalSettings?.craftingRecipes || [];
             const globalList = app.state.globalSettings?.blackMarketList || [];
             const recipe = recipes[recipeIdx];
@@ -29417,163 +29827,304 @@ mobMusouBadge.classList.remove('hidden');
             const targetLv = targetItem.currentEditLv || 1;
             const targetImg = targetItem[`img${targetLv}`] || targetItem.img1 || 'https://cdn-icons-png.flaticon.com/512/272/272527.png';
 
-            // [新增] 取出目標產物的說明文字 (若無設定則顯示預設字樣)
             const targetLvData = (targetItem.levelData && targetItem.levelData[targetLv]) ? targetItem.levelData[targetLv] : {};
             const targetDesc = targetLvData.desc || '📜 暫無物品詳細說明...';
 
-            // 檢查材料與計算可合成狀態
+            // [v4.9.6.2.3] 繼承強化：產物若可強化／淬鍊，材料中的同類型已強化裝備會把等級帶入產物
+            const targetIsEnh = !!targetItem.isEnhanceable;
+            const targetIsRef = !!targetItem.isRefineable;
+            const canInheritTarget = targetIsEnh || targetIsRef;
+
+            // 身上裝備統計（同一 itemId 穿在身上的數量，不可被熔掉）
+            const equippedCounts = {};
+            Object.values(data.equipped || {}).forEach(id => {
+                if (String(id).startsWith('pet_')) return;
+                equippedCounts[id] = (equippedCounts[id] || 0) + 1;
+            });
+            const enhancedEquips = data.enhancedEquips || {};
+            // 身上 uuid 集合
+            const equippedUuids = new Set(Object.values(data.equipped || {}).filter(v => String(v).startsWith('uuid_')));
+
             let canCraft = true;
             let matsHtml = '';
-            
-            // 統計已裝備的數量，避免把裝備在身上的材料融掉
-            const equippedCounts = {};
-            Object.values(data.equipped || {}).forEach(id => { equippedCounts[id] = (equippedCounts[id] || 0) + 1; });
+            const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const fallbackImg = 'https://cdn-icons-png.flaticon.com/512/272/272527.png';
 
             recipe.materials.forEach((mat, mIdx) => {
                 const mItem = globalList[mat.itemId];
-                if (mItem) {
-                    const mLv = mItem.currentEditLv || 1;
-                    
-                    // 判斷是否為「冒險者之劍」系列，若是則啟動智慧變體搜尋
-                    let isSwordSeries = mItem.name.includes('冒險者之劍');
-                    let availableVariants = [];
-                    
-                    if (isSwordSeries) {
-                        // 搜尋背包內所有同為冒險者之劍的物品
-                        Object.keys(data.inventory).forEach(invId => {
-                            const invItem = globalList[invId];
-                            if (invItem && invItem.name.includes('冒險者之劍')) {
-                                
-                                // 智慧等級比對：優先檢查名稱是否包含 LV 標示 (例如 LV5)
-                                const matchLv = mItem.name.match(/lv\.?\s*\d+/i);
-                                let isSameLevel = true;
-                                
-                                if (matchLv) {
-                                    // 如果原材料有名稱標記(如 LV5)，玩家包包裡的變體名稱也必須包含 LV5
-                                    const expectedLvStr = matchLv[0].toLowerCase().replace(/\s/g, '');
-                                    const invNameLower = invItem.name.toLowerCase().replace(/\s/g, '');
-                                    if (!invNameLower.includes(expectedLvStr)) {
-                                        isSameLevel = false;
-                                    }
-                                } else {
-                                    // 若名稱沒寫 LV，則比對商品設定中的等級
-                                    if ((invItem.currentEditLv || 1) !== mLv) {
-                                        isSameLevel = false;
-                                    }
-                                }
+                if (!mItem) return;
+                const mLv = mItem.currentEditLv || 1;
+                const isSwordGeneric = window.V4_9_6_2_3.isGenericSwordRequirement(mItem.name);
+                const isSwordSeries = mItem.name.includes('冒險者之劍');
 
-                                if (isSameLevel) {
-                                    const totalQty = data.inventory[invId] || 0;
-                                    const usedCount = equippedCounts[invId] || 0;
-                                    const availableQty = Math.max(0, totalQty - usedCount);
-                                    if (availableQty > 0) {
-                                        availableVariants.push({ 
-                                            id: invId, 
-                                            name: invItem.name, 
-                                            qty: availableQty, 
-                                            img: invItem[`img${mLv}`] || invItem.img1 || 'https://cdn-icons-png.flaticon.com/512/272/272527.png' 
-                                        });
-                                    }
-                                }
-                            }
-                        });
+                // ---- 候選材料掃描：(a) 未穿戴 +0 一般庫存 (b) 未穿戴已強化 uuid ----
+                const variants = [];
+
+                Object.keys(data.inventory || {}).forEach(invId => {
+                    const invItem = globalList[invId];
+                    if (!invItem) return;
+                    if (!window.V4_9_6_2_3.matchesMaterial(mItem.name, invItem.name)) return;
+                    // 等級比對（LV 標示或商品 currentEditLv）
+                    if (!isSwordSeries) {
+                        if (invId !== String(mat.itemId)) return;
                     } else {
-                        // 一般物品原本邏輯 (非冒險者之劍)
-                        const totalQty = data.inventory[mat.itemId] || 0;
-                        const usedCount = equippedCounts[mat.itemId] || 0;
-                        const availableQty = Math.max(0, totalQty - usedCount);
-                        if (availableQty > 0) {
-                            availableVariants.push({ 
-                                id: mat.itemId, 
-                                name: mItem.name, 
-                                qty: availableQty, 
-                                img: mItem[`img${mLv}`] || mItem.img1 || 'https://cdn-icons-png.flaticon.com/512/272/272527.png' 
-                            });
-                        }
+                        const matchLv = mItem.name.match(/lv\.?\s*\d+/i);
+                        if (matchLv) {
+                            const exp = matchLv[0].toLowerCase().replace(/\s/g, '');
+                            if (!invItem.name.toLowerCase().replace(/\s/g, '').includes(exp)) return;
+                        } else if ((invItem.currentEditLv || 1) !== mLv) return;
                     }
+                    const total = data.inventory[invId] || 0;
+                    const used = equippedCounts[invId] || 0;
+                    const avail = Math.max(0, total - used);
+                    if (avail > 0) variants.push({
+                        key: `inv_${invId}`, itemId: invId, name: invItem.name, lv: 0,
+                        qty: avail, img: invItem[`img${mLv}`] || invItem.img1 || fallbackImg,
+                        enhanced: false, uuid: null, isEq: false, eqSlot: null
+                    });
+                });
 
-                    // 過濾出數量足夠的變體 (簡化處理：單一變體數量必須 >= 需求數量)
-                    let validVariants = availableVariants.filter(v => v.qty >= mat.count);
-
-                    if (validVariants.length === 0) {
-                        canCraft = false;
-                        const mImg = mItem[`img${mLv}`] || mItem.img1 || 'https://cdn-icons-png.flaticon.com/512/272/272527.png';
-                        let subText = isSwordSeries ? ' <span class="text-[0.55rem] text-amber-500"><br>(可替換同級系列劍)</span>' : '';
-                        matsHtml += `<div class="flex items-center justify-between bg-black/40 p-2 rounded border border-slate-700"><div class="flex items-center gap-2"><img src="${mImg}" class="w-6 h-6 object-contain rounded"><span class="text-slate-300 text-xs md:text-sm font-bold truncate max-w-[150px]"><span class="text-[0.65rem] text-slate-500 font-mono mr-1">LV${mLv}</span>${mItem.name}${subText}</span></div><div class="text-xs font-mono bg-black/60 px-2 py-1 rounded shadow-inner"><span class="text-red-500 font-black animate-pulse">0</span> / <span class="text-slate-400">${mat.count}</span></div></div>`;
-                    } else {
-                        if (isSwordSeries) {
-                            let selectOpts = '';
-                            validVariants.forEach(v => {
-                                selectOpts += `<option value="${v.id}" data-img="${v.img}">${v.name} (可用:${v.qty})</option>`;
-                            });
-                            const defaultImg = validVariants[0].img;
-                            matsHtml += `<div class="flex items-center justify-between bg-black/40 p-2 rounded border border-slate-700"><div class="flex items-center gap-2"><img id="craft-img-${mIdx}" src="${defaultImg}" class="w-6 h-6 object-contain rounded"><select id="craft-mat-${mIdx}" onchange="document.getElementById('craft-img-${mIdx}').src = this.options[this.selectedIndex].getAttribute('data-img')" class="text-slate-900 text-xs font-bold w-[120px] md:w-[150px] truncate bg-amber-100 rounded outline-none cursor-pointer border-2 border-amber-400 shadow-sm px-1 py-0.5">${selectOpts}</select></div><div class="text-xs font-mono bg-black/60 px-2 py-1 rounded shadow-inner"><span class="text-green-400">充足</span> / <span class="text-slate-400">${mat.count}</span></div></div>`;
-                        } else {
-                            const v = validVariants[0];
-                            const mImg = v.img;
-                            matsHtml += `<div class="flex items-center justify-between bg-black/40 p-2 rounded border border-slate-700"><div class="flex items-center gap-2"><img src="${mImg}" class="w-6 h-6 object-contain rounded"><span class="text-slate-300 text-xs md:text-sm font-bold truncate max-w-[150px]"><span class="text-[0.65rem] text-slate-500 font-mono mr-1">LV${mLv}</span>${v.name}</span><input type="hidden" id="craft-mat-${mIdx}" value="${v.id}"></div><div class="text-xs font-mono bg-black/60 px-2 py-1 rounded shadow-inner"><span class="text-green-400">${v.qty}</span> / <span class="text-slate-400">${mat.count}</span></div></div>`;
-                        }
+                Object.keys(enhancedEquips).forEach(uuid => {
+                    const eq = enhancedEquips[uuid];
+                    if (!eq || !eq.itemId) return;
+                    const invItem = globalList[eq.itemId];
+                    if (!invItem) return;
+                    if (!window.V4_9_6_2_3.matchesMaterial(mItem.name, invItem.name)) return;
+                    if (!isSwordSeries) {
+                        if (String(eq.itemId) !== String(mat.itemId)) return;
                     }
+                    // 已強化裝備：穿在身上者不可熔（列出但標記）
+                    const isEq = equippedUuids.has(uuid) || Object.values(data.equipped || {}).includes(uuid);
+                    let eqSlot = null;
+                    Object.keys(data.equipped || {}).forEach(k => { if (data.equipped[k] === uuid) eqSlot = k; });
+                    // key 即 enhancedEquips 的完整鍵（含 uuid_ 前綴），儲存層統一以此為準
+                    variants.push({
+                        key: uuid, itemId: eq.itemId, name: invItem.name, lv: eq.level || 0,
+                        qty: 1, img: invItem[`img${mLv}`] || invItem.img1 || fallbackImg,
+                        enhanced: true, uuid: uuid, isEq: isEq, eqSlot: eqSlot
+                    });
+                });
+
+                // 可用 = 未穿戴；身上者另行提示
+                const usable = variants.filter(v => !v.isEq && v.qty >= mat.count);
+                const wornOnly = variants.filter(v => v.isEq);
+
+                if (usable.length === 0) {
+                    canCraft = false;
+                    const mImg = mItem[`img${mLv}`] || mItem.img1 || fallbackImg;
+                    let subText = '';
+                    if (isSwordGeneric) subText = ' <span class="text-[0.55rem] text-amber-500"><br>(可替換同級系列劍)</span>';
+                    const wornHint = wornOnly.length > 0 ? ` <span class="text-[0.6rem] text-red-400 font-bold"><br>⚠️ 已裝備中，請先卸下</span>` : '';
+                    matsHtml += `<div class="flex items-center justify-between bg-black/40 p-2 rounded border border-slate-700"><div class="flex items-center gap-2"><img src="${mImg}" class="w-6 h-6 object-contain rounded"><span class="text-slate-300 text-xs md:text-sm font-bold truncate max-w-[150px]"><span class="text-[0.65rem] text-slate-500 font-mono mr-1">LV${mLv}</span>${esc(mItem.name)}${subText}${wornHint}</span></div><div class="text-xs font-mono bg-black/60 px-2 py-1 rounded shadow-inner"><span class="text-red-500 font-black animate-pulse">0</span> / <span class="text-slate-400">${mat.count}</span></div></div>`;
+                    return;
                 }
+
+                // 下拉選單：每一把可用材料皆標示強化等級，供玩家挑選
+                usable.sort((a, b) => (a.lv - b.lv) || (a.enhanced === b.enhanced ? 0 : (a.enhanced ? 1 : -1)));
+                const firstV = usable[0];
+                const opts = usable.map(v => {
+                    const lvTag = v.enhanced ? ` (+${v.lv})` : ' (+0)';
+                    const qtyTag = v.enhanced ? '' : ` ·可用:${v.qty}`;
+                    const val = v.key;
+                    return `<option value="${esc(val)}" data-img="${esc(v.img)}" data-lv="${v.lv}" data-enh="${v.enhanced ? 1 : 0}" data-itemid="${esc(v.itemId)}" data-uuid="${esc(v.uuid || '')}">${esc(v.name)}${lvTag}${qtyTag}</option>`;
+                }).join('');
+
+                // 若玩家仍有身上已強化材料，於列末補提示
+                const wornTip = wornOnly.length > 0 ? `<div class="text-[0.6rem] text-red-400 font-bold mt-1 text-right">⚠️ 另有 ${wornOnly.length} 把已裝備中，請先卸下</div>` : '';
+
+                matsHtml += `<div class="flex flex-col bg-black/40 p-2 rounded border border-slate-700 gap-1"><div class="flex items-center justify-between"><div class="flex items-center gap-2 min-w-0"><img id="craft-img-${mIdx}" src="${firstV.img}" class="w-6 h-6 object-contain rounded shrink-0"><select id="craft-mat-${mIdx}" onchange="app.onCraftMatChange(${mIdx}, this)" class="text-slate-900 text-xs font-bold w-[150px] md:w-[190px] truncate bg-amber-100 rounded outline-none cursor-pointer border-2 border-amber-400 shadow-sm px-1 py-0.5">${opts}</select></div><div class="text-xs font-mono bg-black/60 px-2 py-1 rounded shadow-inner shrink-0"><span class="text-green-400">充足</span> / <span class="text-slate-400">${mat.count}</span></div></div>${wornTip}</div>`;
             });
 
-            // 按鈕狀態
-            const btnClass = canCraft 
-                ? "bg-gradient-to-r from-red-600 to-amber-600 text-white border-b-4 border-red-900 hover:from-red-500 hover:to-amber-500 active:border-b-0 active:translate-y-1 shadow-[0_0_15px_rgba(220,38,38,0.5)]" 
+            // 強化繼承預覽（依目前選取的材料即時計算）
+            const inheritPreview = `<div id="craft-inherit-preview" class="text-xs font-bold text-center py-1.5 rounded bg-black/50 border border-amber-700/50 text-amber-300">${canInheritTarget ? '' : '此產物不支援強化繼承'}</div>`;
+
+            const btnClass = canCraft
+                ? "bg-gradient-to-r from-red-600 to-amber-600 text-white border-b-4 border-red-900 hover:from-red-500 hover:to-amber-500 active:border-b-0 active:translate-y-1 shadow-[0_0_15px_rgba(220,38,38,0.5)]"
                 : "bg-slate-700 text-slate-400 border-b-4 border-slate-900 cursor-not-allowed opacity-70";
-            
             const btnState = canCraft ? "" : "disabled";
             const btnLabel = canCraft ? "🔥 開始鍊成" : "材料不足";
 
-            // 目標產物顯示 (加入物品說明 targetDesc 取代原本的標籤，並套用捲軸)
-            // 🛑 【修復核心】：
-            // 1. 圖片縮小：w-20 h-20 改為 w-14 h-14，擠出垂直空間。
-            // 2. 說明欄高度：max-h-[65px] 改為 max-h-[50px]
-            // 3. 按鈕防擠壓：最後的 button 加上 `shrink-0`，確保按鈕不會被壓扁
-            // 💡 [可自行修改]：若圖片太小，可將 w-14 h-14 恢復或微調。
-            app.el('crafting-detail-area').innerHTML = `<div class="w-full max-w-sm mx-auto flex flex-col h-full"><div class="flex flex-col items-center mb-2 md:mb-4 relative"><div class="absolute inset-0 bg-red-900/20 blur-xl rounded-full"></div><img src="${targetImg}" class="w-14 h-14 md:w-24 md:h-24 object-contain filter drop-shadow-[0_0_15px_rgba(251,191,36,0.6)] z-10"><h4 class="text-lg md:text-xl font-black text-amber-300 mt-1 md:mt-2 z-10 drop-shadow-md text-center"><span class="text-sm text-slate-400 font-mono mr-1">LV${targetLv}</span>${targetItem.name}</h4><div class="text-[0.7rem] text-slate-300 mt-1 md:mt-2 px-3 py-1 md:py-2 bg-black/60 rounded border border-slate-700 w-full text-left shadow-inner z-10 overflow-y-auto max-h-[50px] md:max-h-[65px] custom-scrollbar">${targetDesc}</div></div><div class="flex-1 overflow-y-auto custom-scrollbar pr-1 mb-2 md:mb-4 space-y-2"><div class="text-xs text-slate-400 mb-1 border-b border-slate-700 pb-1 flex justify-between"><span>必備材料 (未裝備)</span><span>持有/需求</span></div>${matsHtml}</div><button onclick="app.executeCrafting(${recipeIdx})" ${btnState} class="w-full py-2.5 md:py-4 rounded-xl font-black text-lg md:text-xl tracking-widest transition-all ${btnClass} shrink-0">${btnLabel}</button></div>`;
+            app.el('crafting-detail-area').innerHTML = `<div class="w-full max-w-sm mx-auto flex flex-col h-full"><div class="flex flex-col items-center mb-2 md:mb-4 relative"><div class="absolute inset-0 bg-red-900/20 blur-xl rounded-full"></div><img src="${targetImg}" class="w-14 h-14 md:w-24 md:h-24 object-contain filter drop-shadow-[0_0_15px_rgba(251,191,36,0.6)] z-10"><h4 class="text-lg md:text-xl font-black text-amber-300 mt-1 md:mt-2 z-10 drop-shadow-md text-center"><span class="text-sm text-slate-400 font-mono mr-1">LV${targetLv}</span>${esc(targetItem.name)}</h4><div class="text-[0.7rem] text-slate-300 mt-1 md:mt-2 px-3 py-1 md:py-2 bg-black/60 rounded border border-slate-700 w-full text-left shadow-inner z-10 overflow-y-auto max-h-[50px] md:max-h-[65px] custom-scrollbar">${targetDesc}</div></div><div class="flex-1 overflow-y-auto custom-scrollbar pr-1 mb-2 md:mb-4 space-y-2"><div class="text-xs text-slate-400 mb-1 border-b border-slate-700 pb-1 flex justify-between"><span>必備材料 (未裝備)</span><span>持有/需求</span></div>${matsHtml}</div>${inheritPreview}<button onclick="app.executeCrafting(${recipeIdx})" ${btnState} class="w-full mt-2 py-2.5 md:py-4 rounded-xl font-black text-lg md:text-xl tracking-widest transition-all ${btnClass} shrink-0">${btnLabel}</button></div>`;
+
+            // 初次選取後立即刷新一次繼承預覽
+            app.refreshCraftInheritPreview(recipeIdx);
+        },
+
+        // [v4.9.6.2.3] 切換材料下拉時：更新圖示與繼承預覽
+        onCraftMatChange: (mIdx, selEl) => {
+            const opt = selEl && selEl.options ? selEl.options[selEl.selectedIndex] : null;
+            const img = document.getElementById(`craft-img-${mIdx}`);
+            if (img && opt) img.src = opt.getAttribute('data-img') || img.src;
+            const recipeIdx = app.state.lastCraftRecipeIdx;
+            app.refreshCraftInheritPreview(recipeIdx);
+        },
+
+        // [v4.9.6.2.3] 計算目前選取材料的強化繼承等級並更新預覽文字
+        refreshCraftInheritPreview: (recipeIdx) => {
+            const box = document.getElementById('craft-inherit-preview');
+            if (!box) return;
+            app.state.lastCraftRecipeIdx = recipeIdx;
+            const recipes = app.state.globalSettings?.craftingRecipes || [];
+            const recipe = recipes[recipeIdx];
+            const globalList = app.state.globalSettings?.blackMarketList || [];
+            const targetItem = recipe ? globalList[recipe.targetId] : null;
+            if (!targetItem) { box.textContent = ''; return; }
+            const canInherit = !!(targetItem.isEnhanceable || targetItem.isRefineable);
+            if (!canInherit) { box.textContent = '此產物不支援強化繼承（將獲得一般 +0 裝備）'; return; }
+            const mats = [];
+            recipe.materials.forEach((mat, mIdx) => {
+                const sel = document.getElementById(`craft-mat-${mIdx}`);
+                if (!sel || !sel.options || sel.selectedIndex < 0) return;
+                const opt = sel.options[sel.selectedIndex];
+                const mItem = globalList[opt.getAttribute('data-itemid') || mat.itemId];
+                const sameCategory = !!(mItem && ((targetItem.isEnhanceable && mItem.isEnhanceable) || (targetItem.isRefineable && mItem.isRefineable)));
+                if (sameCategory) mats.push({ enhanced: opt.getAttribute('data-enh') === '1', level: Number(opt.getAttribute('data-lv')) || 0 });
+            });
+            const lv = window.V4_9_6_2_3.inheritedEnhanceLevel(mats);
+            if (lv >= 1) {
+                box.innerHTML = `✨ 將繼承強化等級：+${lv}`;
+            } else {
+                box.textContent = '將獲得一般 +0 裝備';
+            }
         },
 
         executeCrafting: (recipeIdx) => {
             const recipes = app.state.globalSettings?.craftingRecipes || [];
             const recipe = recipes[recipeIdx];
-            const data = app.state.currentBackpackData;
             const forgeId = app.state.currentForgeItemId;
-
             if (!recipe || !forgeId) return;
+            if (!app.state.user) return app.toast('🔒 請先登入後再進行鍊成！', 1);
+            if (app.state.isCrafting) return;
+
+            // 先收集玩家在 UI 的選擇（材料 key + 強化等級），交易中以雲端最新值再次校驗
+            const picks = [];
+            recipe.materials.forEach((mat, mIdx) => {
+                const sel = document.getElementById(`craft-mat-${mIdx}`);
+                if (!sel) return;
+                const opt = sel.options[sel.selectedIndex];
+                if (!opt) return;
+                picks.push({ mIdx, key: sel.value, count: mat.count, requiredItemId: String(mat.itemId), mItemId: opt.getAttribute('data-itemid') || mat.itemId, uuid: opt.getAttribute('data-uuid') || '' });
+            });
+            if (picks.length !== recipe.materials.length) return app.toast('❌ 材料清單不完整，請重新選擇配方。', 1);
+
+            const targetItem = (app.state.globalSettings?.blackMarketList || [])[recipe.targetId];
+            const canInheritTarget = !!(targetItem && (targetItem.isEnhanceable || targetItem.isRefineable));
+            const targetName = targetItem ? targetItem.name : '目標裝備';
 
             if (!confirm('🔥 確定要啟動「烈焰熔爐」進行合成嗎？\n\n這將消耗熔爐與清單上的所有材料！')) return;
 
-            // 1. 扣除材料 (支援玩家下拉挑選的變體材料)
-            recipe.materials.forEach((mat, mIdx) => {
-                const chosenMatInput = document.getElementById(`craft-mat-${mIdx}`);
-                const actualItemId = chosenMatInput ? chosenMatInput.value : mat.itemId;
-                
-                data.inventory[actualItemId] -= mat.count;
-                if (data.inventory[actualItemId] <= 0) delete data.inventory[actualItemId];
-            });
+            app.state.isCrafting = true;
+            const uid = app.state.user.uid;
+            const ref = db.ref(`users/${uid}`);
+            let __txOutcome = null; // 交易結果以閉包傳遞，不寫入雲端（避免髒資料）
+            ref.transaction(userData => {
+                // [v4.9.6.2.3] 交易重試前重置結果，避免舊值殘留誤報
+                __txOutcome = null;
+                if (!userData) return userData;
+                userData.inventory = userData.inventory || {};
+                userData.equipped = userData.equipped || {};
+                userData.enhancedEquips = userData.enhancedEquips || {};
 
-            // 2. 扣除烈焰熔爐
-            data.inventory[forgeId] -= 1;
-            if (data.inventory[forgeId] <= 0) delete data.inventory[forgeId];
+                // 1. 熔爐存在性
+                if (!userData.inventory[forgeId] || userData.inventory[forgeId] <= 0) { __txOutcome = { error: 'no_forge' }; return userData; }
 
-            // 3. 給予目標產物
-            data.inventory[recipe.targetId] = (data.inventory[recipe.targetId] || 0) + 1;
+                // 2. 逐材料驗證並扣除（以雲端最新值為準）
+                const consumedEnhanced = []; // 已強化材料 => 取其等級做繼承
+                const plannedPlainDeduct = {}; // 一般庫存扣除計畫（先驗證再實扣）
+                for (const p of picks) {
+                    if (p.uuid) {
+                        // 已強化材料：必須存在、不可穿在身上
+                        const eq = userData.enhancedEquips[p.uuid];
+                        if (!eq) { __txOutcome = { error: 'no_material' }; return userData; }
+                        const worn = Object.values(userData.equipped).some(v => v === p.uuid);
+                        if (worn) { __txOutcome = { error: 'worn' }; return userData; }
+                        // 必須符合配方要求（精準劍種）
+                        const reqName = (app.state.globalSettings.blackMarketList[p.requiredItemId] || {}).name || '';
+                        const candName = (app.state.globalSettings.blackMarketList[eq.itemId] || {}).name || '';
+                        if (!window.V4_9_6_2_3.matchesMaterial(reqName, candName)) { __txOutcome = { error: 'mismatch' }; return userData; }
+                        consumedEnhanced.push({ uuid: p.uuid, level: eq.level || 0, itemId: eq.itemId });
+                    } else {
+                        const invId = String(p.mItemId);
+                        const reqName = (app.state.globalSettings.blackMarketList[p.requiredItemId] || {}).name || '';
+                        const candName = (app.state.globalSettings.blackMarketList[invId] || {}).name || '';
+                        if (!window.V4_9_6_2_3.matchesMaterial(reqName, candName)) { __txOutcome = { error: 'mismatch' }; return userData; }
+                        // 身上穿戴數量不可被熔
+                        const wornCount = Object.values(userData.equipped).filter(v => String(v) === invId).length;
+                        const have = userData.inventory[invId] || 0;
+                        plannedPlainDeduct[invId] = (plannedPlainDeduct[invId] || 0) + p.count;
+                        if (have - wornCount < plannedPlainDeduct[invId]) { __txOutcome = { error: 'no_material' }; return userData; }
+                    }
+                }
 
-            // 4. 特效與介面更新
-            app.el('player-crafting-modal').classList.add('hidden');
-            app.toast('✨ 鍊金成功！獲得新裝備！', 1);
-            app.showDamageText('鍊成成功!', '#fbbf24', 'bp-inventory-grid'); // 金色特效
-            
-            if (navigator.vibrate) navigator.vibrate([100, 100, 200]);
-            app.playSe('levelUp');
+                // 3. 實扣：一般庫存
+                Object.keys(plannedPlainDeduct).forEach(invId => {
+                    userData.inventory[invId] = (userData.inventory[invId] || 0) - plannedPlainDeduct[invId];
+                    if (userData.inventory[invId] <= 0) delete userData.inventory[invId];
+                });
+                // 4. 實扣：已強化材料（刪除舊紀錄，杜絕幽靈節點）
+                consumedEnhanced.forEach(c => { delete userData.enhancedEquips[c.uuid]; });
+                // 5. 扣除熔爐
+                userData.inventory[forgeId] -= 1;
+                if (userData.inventory[forgeId] <= 0) delete userData.inventory[forgeId];
 
-           app.saveBackpackData();
-            app.renderCharacterBackpackUI();
-            app.closeBackpackPanel();
+                // 6. 產物：繼承等級（僅繼承與目標產物同屬武器強化／防具淬鍊類別之材料強化等級）
+                const bmListTx = app.state.globalSettings?.blackMarketList || [];
+                const sameCatEnhanced = consumedEnhanced.filter(c => {
+                    const mIt = bmListTx[c.itemId];
+                    return !!(mIt && targetItem && ((targetItem.isEnhanceable && mIt.isEnhanceable) || (targetItem.isRefineable && mIt.isRefineable)));
+                });
+                const inheritLv = canInheritTarget ? window.V4_9_6_2_3.inheritedEnhanceLevel(sameCatEnhanced.map(c => ({ enhanced: true, level: c.level }))) : 0;
+                const plan = window.V4_9_6_2_3.planCraftOutput(!!(targetItem && targetItem.isEnhanceable), !!(targetItem && targetItem.isRefineable), inheritLv);
+                if (plan.kind === 'enhanced') {
+                    const newUuid = 'uuid_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+                    userData.enhancedEquips[newUuid] = { itemId: recipe.targetId, level: plan.level };
+                    __txOutcome = { kind: 'enhanced', level: plan.level, uuid: newUuid };
+                } else {
+                    userData.inventory[recipe.targetId] = (userData.inventory[recipe.targetId] || 0) + plan.addPlainInventory;
+                    __txOutcome = { kind: 'plain', level: 0 };
+                }
+                // 7. 空物件轉 null（Firebase transaction 會寫入 null 以刪除節點）
+                if (Object.keys(userData.enhancedEquips).length === 0) userData.enhancedEquips = null;
+                if (Object.keys(userData.inventory).length === 0) userData.inventory = null;
+                if (Object.keys(userData.equipped).length === 0) userData.equipped = null;
+                return userData;
+            }, (error, committed, snapshot) => {
+                app.state.isCrafting = false;
+                if (error || !committed) { app.toast('❌ 網路異常，鍊成中斷！請再試一次。', 1); return; }
+                const newData = snapshot.val() || {};
+                const __out = __txOutcome || { kind: 'plain', level: 0 };
+                // 清除暫存欄位
+                if (__out.error) {
+                    const msgMap = {
+                        no_forge: '❌ 鍊成失敗：找不到烈焰熔爐！',
+                        no_material: '❌ 鍊成失敗：材料不足，可能已被其他裝置使用',
+                        worn: '❌ 鍊成失敗：材料已裝備中，請先卸下',
+                        mismatch: '❌ 鍊成失敗：材料與配方不符'
+                    };
+                    app.toast(msgMap[__out.error] || '❌ 鍊成失敗', 1);
+                    app.renderPlayerCraftingList();
+                    return;
+                }
+                const res = __out;
+                // 同步本地記憶體（以雲端交易後的結果為準）
+                app.state.currentBackpackData.inventory = newData.inventory || {};
+                app.state.currentBackpackData.equipped = newData.equipped || {};
+                app.state.currentBackpackData.enhancedEquips = newData.enhancedEquips || {};
+
+                app.el('player-crafting-modal').classList.add('hidden');
+                const got = res.kind === 'enhanced' && res.level >= 1 ? `【${targetName} (+${res.level})】` : `【${targetName}】`;
+                app.toast(`✨ 鍊金成功！獲得${got}！`, 1);
+                if (res.kind === 'enhanced' && res.level >= 1) {
+                    app.toast(`✨ 繼承強化等級：+${res.level}`, 1);
+                }
+                app.showDamageText('鍊成成功!', '#fbbf24', 'bp-inventory-grid');
+                if (navigator.vibrate) navigator.vibrate([100, 100, 200]);
+                app.playSe('levelUp');
+                app.renderCharacterBackpackUI();
+                app.closeBackpackPanel();
+            }, false);
         },
 
-        // 🛑 【修復核心】：新增熔爐雙頁籤切換與強化 UI 渲染邏輯
         switchPlayerForgeTab: (tab) => {
             const btnCraft = app.el('btn-forge-craft');
             const btnEnhance = app.el('btn-forge-enhance');
@@ -30314,8 +30865,8 @@ mobMusouBadge.classList.remove('hidden');
                       if (equippedItem.name === targetItem.name) {
                              return app.toast(`❌ 無法裝備：身上已有同名物品「${targetItem.name}」`, 1);
                         }
-                        if (targetItem.name.includes('冒險者之劍') && equippedItem.name.includes('冒險者之劍')) {
-                             return app.toast(`❌ 無法裝備：身上已裝備其他「冒險者之劍」系列武器！`, 1);
+                        if ((window.V4_9_6_2_3.isMainHandWeaponName(targetItem.name, !!targetItem.isEnhanceable) && window.V4_9_6_2_3.isMainHandWeaponName(equippedItem.name, !!equippedItem.isEnhanceable)) || (targetItem.name.includes('冒險者之劍') && equippedItem.name.includes('冒險者之劍'))) {
+                             return app.toast(`❌ 無法裝備：身上已裝備主手武器「${equippedItem.name}」，請先卸下！`, 1);
                         }
                         // 🛑 【修復核心】：新增「法老王」系列飾品的互斥判斷，防止同時裝備低語與護符
                         if (targetItem.name.includes('法老王') && equippedItem.name.includes('法老王')) {
@@ -30405,7 +30956,7 @@ mobMusouBadge.classList.remove('hidden');
                 const effectNames = {
                     'heal_random': '🌿生命纏繞', 'crit_multiplier': '💥暴擊傷害', 'debuff_atk': '❄️暴風雪',
                     'stack_atk': '🌑深淵共鳴', 'gold_multiplier': '💰金幣掉落', 'rule_protect': '🛡️法則抗性',
-                    'buff_atk_turns': '🔥烈焰加持', 'add_flat_dmg': '⚔️附加傷害'
+                    'buff_atk_turns': '🔥烈焰加持', 'add_flat_dmg': '⚔️附加傷害','heal_mult':'💫回復翻倍','overflow_heal_dmg':'🌀溢出轉傷'
                 };
                 
                 let descArr = [];
@@ -30419,7 +30970,7 @@ mobMusouBadge.classList.remove('hidden');
                     else if (eff.type === 'debuff_atk') eDesc = `降低敵方 ${eff.valA} 攻擊力`;
                     else if (eff.type === 'buff_atk_turns') eDesc = `攻擊力+${eff.valA} (持續 ${eff.valB} 回合)`;
                     else if (eff.type === 'stack_atk') eDesc = `永久攻擊力+${eff.valA} (上限 ${eff.valC})`;
-                    else if (eff.type === 'add_flat_dmg') eDesc = `額外造成 ${eff.valA} 傷害`;
+                    else if (eff.type === 'add_flat_dmg') eDesc = `額外造成 ${eff.valA} 傷害`; else if (eff.type === 'heal_mult') eDesc = `回復量 ×${eff.valA > 1 ? eff.valA : 2}（強化 +1 提高發動率 ${eff.valB || 0}%，上限 ${eff.valC || 100}%）`; else if (eff.type === 'overflow_heal_dmg') eDesc = `溢出回復 ×${eff.valA > 0 ? eff.valA : 1} 轉化為攻擊力（未填預設 1:1）`;
                     else eDesc = `提升戰鬥能力`;
                     
                     descArr.push(`【${eName}】${eDesc}`);
